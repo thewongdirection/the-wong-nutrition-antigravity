@@ -1,0 +1,794 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../data/sg_food_id_catalog.dart';
+import '../models/nutrition_models.dart';
+import '../services/nutrition_store.dart';
+import '../theme/app_theme.dart';
+
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key, required this.store});
+  final NutritionStore store;
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  late TextEditingController _targetWeightCtrl;
+  late TextEditingController _dailyCalCtrl;
+  late TextEditingController _dailyProCtrl;
+  late TextEditingController _dailyCarbCtrl;
+  late TextEditingController _dailyFatCtrl;
+  late TextEditingController _dailyWaterCtrl;
+  late TextEditingController _dailyStepsCtrl;
+  late TextEditingController _weeklyCalCtrl;
+  late TextEditingController _weeklyProCtrl;
+  late TextEditingController _weeklyCarbCtrl;
+  late TextEditingController _weeklyFatCtrl;
+
+  late FitnessGoalMode _goalMode;
+  late bool _linkWeeklyToDaily;
+  late bool _alertCalories;
+  late bool _alertProtein;
+  late bool _alertCarbs;
+  late bool _alertFat;
+  late bool _alertWeekly;
+  late double _warningPct;
+  late bool _reminderEnabled;
+  late int _reminderHour;
+  late bool _healthConnectAutoAdapt;
+
+  String _hydratedStamp = '';
+  bool _saving = false;
+  bool _copyingAi = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initControllers(widget.store.profile);
+  }
+
+  void _initControllers(UserProfile p) {
+    _hydratedStamp = p.updatedAt;
+    _targetWeightCtrl = TextEditingController(text: p.targetWeightKg.toStringAsFixed(1));
+    _dailyCalCtrl = TextEditingController(text: '${p.dailyCalorieGoal}');
+    _dailyProCtrl = TextEditingController(text: '${p.dailyProteinGoal}');
+    _dailyCarbCtrl = TextEditingController(text: '${p.dailyCarbsGoal}');
+    _dailyFatCtrl = TextEditingController(text: '${p.dailyFatGoal}');
+    _dailyWaterCtrl = TextEditingController(text: '${p.dailyWaterMlGoal}');
+    _dailyStepsCtrl = TextEditingController(text: '${p.dailyStepsGoal}');
+    _weeklyCalCtrl = TextEditingController(text: '${p.weeklyCalorieGoal}');
+    _weeklyProCtrl = TextEditingController(text: '${p.weeklyProteinGoal}');
+    _weeklyCarbCtrl = TextEditingController(text: '${p.weeklyCarbsGoal}');
+    _weeklyFatCtrl = TextEditingController(text: '${p.weeklyFatGoal}');
+
+    _goalMode = p.fitnessGoalMode;
+    _linkWeeklyToDaily = p.weeklyCalorieGoal == p.dailyCalorieGoal * 7;
+    _alertCalories = p.alertOnCaloriesExceeded;
+    _alertProtein = p.alertOnProteinExceeded;
+    _alertCarbs = p.alertOnCarbsExceeded;
+    _alertFat = p.alertOnFatExceeded;
+    _alertWeekly = p.alertOnWeeklyExceeded;
+    _warningPct = p.warningThresholdPct.toDouble();
+    _reminderEnabled = p.reminderEnabled;
+    _reminderHour = p.reminderHour;
+    _healthConnectAutoAdapt = p.healthConnectAutoAdapt;
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final p = widget.store.profile;
+    if (p.updatedAt != _hydratedStamp && !_saving) {
+      _syncControllerValues(p);
+    }
+  }
+
+  void _syncControllerValues(UserProfile p) {
+    _hydratedStamp = p.updatedAt;
+    _targetWeightCtrl.text = p.targetWeightKg.toStringAsFixed(1);
+    _dailyCalCtrl.text = '${p.dailyCalorieGoal}';
+    _dailyProCtrl.text = '${p.dailyProteinGoal}';
+    _dailyCarbCtrl.text = '${p.dailyCarbsGoal}';
+    _dailyFatCtrl.text = '${p.dailyFatGoal}';
+    _dailyWaterCtrl.text = '${p.dailyWaterMlGoal}';
+    _dailyStepsCtrl.text = '${p.dailyStepsGoal}';
+    _weeklyCalCtrl.text = '${p.weeklyCalorieGoal}';
+    _weeklyProCtrl.text = '${p.weeklyProteinGoal}';
+    _weeklyCarbCtrl.text = '${p.weeklyCarbsGoal}';
+    _weeklyFatCtrl.text = '${p.weeklyFatGoal}';
+    _goalMode = p.fitnessGoalMode;
+    _alertCalories = p.alertOnCaloriesExceeded;
+    _alertProtein = p.alertOnProteinExceeded;
+    _alertCarbs = p.alertOnCarbsExceeded;
+    _alertFat = p.alertOnFatExceeded;
+    _alertWeekly = p.alertOnWeeklyExceeded;
+    _warningPct = p.warningThresholdPct.toDouble();
+    _reminderEnabled = p.reminderEnabled;
+    _reminderHour = p.reminderHour;
+    _healthConnectAutoAdapt = p.healthConnectAutoAdapt;
+  }
+
+  @override
+  void dispose() {
+    _targetWeightCtrl.dispose();
+    _dailyCalCtrl.dispose();
+    _dailyProCtrl.dispose();
+    _dailyCarbCtrl.dispose();
+    _dailyFatCtrl.dispose();
+    _dailyWaterCtrl.dispose();
+    _dailyStepsCtrl.dispose();
+    _weeklyCalCtrl.dispose();
+    _weeklyProCtrl.dispose();
+    _weeklyCarbCtrl.dispose();
+    _weeklyFatCtrl.dispose();
+    super.dispose();
+  }
+
+  void _syncWeeklyFieldsFromDaily() {
+    final dCal = int.tryParse(_dailyCalCtrl.text) ?? 2200;
+    final dPro = int.tryParse(_dailyProCtrl.text) ?? 165;
+    final dCarb = int.tryParse(_dailyCarbCtrl.text) ?? 220;
+    final dFat = int.tryParse(_dailyFatCtrl.text) ?? 70;
+    _weeklyCalCtrl.text = '${dCal * 7}';
+    _weeklyProCtrl.text = '${dPro * 7}';
+    _weeklyCarbCtrl.text = '${dCarb * 7}';
+    _weeklyFatCtrl.text = '${dFat * 7}';
+  }
+
+  Future<void> _saveTargets() async {
+    setState(() => _saving = true);
+    if (_linkWeeklyToDaily) {
+      _syncWeeklyFieldsFromDaily();
+    }
+
+    final dCal = int.tryParse(_dailyCalCtrl.text) ?? 2200;
+    final dPro = int.tryParse(_dailyProCtrl.text) ?? 165;
+    final dCarb = int.tryParse(_dailyCarbCtrl.text) ?? 220;
+    final dFat = int.tryParse(_dailyFatCtrl.text) ?? 70;
+
+    final updated = widget.store.profile.copyWith(
+      fitnessGoalMode: _goalMode,
+      targetWeightKg: double.tryParse(_targetWeightCtrl.text) ?? 70.0,
+      dailyCalorieGoal: dCal,
+      dailyProteinGoal: dPro,
+      dailyCarbsGoal: dCarb,
+      dailyFatGoal: dFat,
+      dailyWaterMlGoal: int.tryParse(_dailyWaterCtrl.text) ?? 2500,
+      dailyStepsGoal: int.tryParse(_dailyStepsCtrl.text) ?? 10000,
+      weeklyCalorieGoal: _linkWeeklyToDaily
+          ? dCal * 7
+          : (int.tryParse(_weeklyCalCtrl.text) ?? dCal * 7),
+      weeklyProteinGoal: _linkWeeklyToDaily
+          ? dPro * 7
+          : (int.tryParse(_weeklyProCtrl.text) ?? dPro * 7),
+      weeklyCarbsGoal: _linkWeeklyToDaily
+          ? dCarb * 7
+          : (int.tryParse(_weeklyCarbCtrl.text) ?? dCarb * 7),
+      weeklyFatGoal: _linkWeeklyToDaily
+          ? dFat * 7
+          : (int.tryParse(_weeklyFatCtrl.text) ?? dFat * 7),
+      alertOnCaloriesExceeded: _alertCalories,
+      alertOnProteinExceeded: _alertProtein,
+      alertOnCarbsExceeded: _alertCarbs,
+      alertOnFatExceeded: _alertFat,
+      alertOnWeeklyExceeded: _alertWeekly,
+      warningThresholdPct: _warningPct.round(),
+      reminderEnabled: _reminderEnabled,
+      reminderHour: _reminderHour,
+      healthConnectAutoAdapt: _healthConnectAutoAdapt,
+    );
+
+    final ok = await widget.store.saveProfile(updated);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Daily & weekly targets saved and synced.')),
+      );
+    }
+  }
+
+  Future<void> _handleCopyAiConfig() async {
+    final store = widget.store;
+    final user = store.user;
+    if (!store.isSignedIn || user == null) {
+      await store.signInWithGoogle();
+      return;
+    }
+
+    setState(() => _copyingAi = true);
+    try {
+      final token = await user.getIdToken(true);
+      if (!mounted) return;
+      if (token == null || token.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not obtain a verified session token.')),
+        );
+        return;
+      }
+      final baseUrl = kIsWeb && Uri.base.hasAuthority
+          ? Uri.base.origin
+          : '<YOUR_HOSTED_APP_URL>';
+      final snippet = '{\n'
+          '  "mcpServers": {\n'
+          '    "the-wong-nutrition": {\n'
+          '      "type": "http",\n'
+          '      "url": "$baseUrl/api/ai/mcp",\n'
+          '      "headers": {\n'
+          '        "Authorization": "Bearer $token"\n'
+          '      }\n'
+          '    }\n'
+          '  }\n'
+          '}';
+      await Clipboard.setData(ClipboardData(text: snippet));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Copied Claude / MCP config with short-lived (~1h) verified token.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not generate AI connection token right now.')),
+      );
+    } finally {
+      if (mounted) setState(() => _copyingAi = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final user = store.user;
+    final mcpDisplayUrl = kIsWeb && Uri.base.hasAuthority
+        ? '${Uri.base.origin}/api/ai/mcp'
+        : '/api/ai/mcp';
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 48),
+      children: [
+        const Text(
+          'THE WONG NUTRITION',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.2,
+            color: AppColors.emerald,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Profile & Goals',
+          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 16),
+
+        // Account & Cloud Sync Card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: AppColors.emeraldSoft,
+                  child: Icon(
+                    store.isSignedIn ? Icons.person_rounded : Icons.cloud_outlined,
+                    color: AppColors.emerald,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        store.isSignedIn
+                            ? (user?.displayName?.isNotEmpty == true
+                                ? user!.displayName!
+                                : 'Signed In')
+                            : 'Cloud Sync Off',
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        store.isSignedIn
+                            ? (user?.email ?? 'Synced across devices')
+                            : 'Sign in with Google to sync meals, goals & Health Connect data',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (store.isSignedIn)
+                  OutlinedButton(
+                    onPressed: store.signOut,
+                    child: const Text('Sign Out'),
+                  )
+                else
+                  FilledButton(
+                    onPressed: store.signInWithGoogle,
+                    child: const Text('Sign In'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // Fitness Goal Mode & Health Connect Auto-Adapt
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Fitness Goal & Health Connect',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final mode in FitnessGoalMode.values)
+                      ChoiceChip(
+                        label: Text(mode.label),
+                        selected: _goalMode == mode,
+                        selectedColor: AppColors.emeraldSoft,
+                        side: BorderSide(
+                          color: _goalMode == mode
+                              ? AppColors.emerald
+                              : AppColors.border,
+                        ),
+                        onSelected: (_) => setState(() => _goalMode = mode),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _targetWeightCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'Target Weight (kg)'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _dailyStepsCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Daily Steps Goal'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Auto-adapt targets from Health Connect',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Adjusts daily & weekly calories/macros using synced body composition, BMR & active calories.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                  value: _healthConnectAutoAdapt,
+                  onChanged: (v) => setState(() => _healthConnectAutoAdapt = v),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // Daily & Weekly Macro Targets Card (2x2 clean mobile grids)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Daily & Weekly Target Macros',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Daily Targets',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _dailyCalCtrl,
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) {
+                          if (_linkWeeklyToDaily) _syncWeeklyFieldsFromDaily();
+                        },
+                        decoration: const InputDecoration(labelText: 'Calories (kcal)'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _dailyWaterCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Water (ml)'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _dailyProCtrl,
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) {
+                          if (_linkWeeklyToDaily) _syncWeeklyFieldsFromDaily();
+                        },
+                        decoration: const InputDecoration(labelText: 'Protein (g)'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _dailyCarbCtrl,
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) {
+                          if (_linkWeeklyToDaily) _syncWeeklyFieldsFromDaily();
+                        },
+                        decoration: const InputDecoration(labelText: 'Carbs (g)'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _dailyFatCtrl,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) {
+                    if (_linkWeeklyToDaily) _syncWeeklyFieldsFromDaily();
+                  },
+                  decoration: const InputDecoration(labelText: 'Fat (g)'),
+                ),
+                const SizedBox(height: 10),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Auto-link Weekly = 7 × Daily',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Turn off to set a custom weekly macro budget (e.g., higher weekend allowance).',
+                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                  value: _linkWeeklyToDaily,
+                  onChanged: (v) {
+                    setState(() {
+                      _linkWeeklyToDaily = v;
+                      if (v) _syncWeeklyFieldsFromDaily();
+                    });
+                  },
+                ),
+                if (!_linkWeeklyToDaily) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Custom Weekly Budget',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.emerald,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _weeklyCalCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Weekly Calories'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _weeklyProCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Weekly Protein (g)'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _weeklyCarbCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Weekly Carbs (g)'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _weeklyFatCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Weekly Fat (g)'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // Notifications & Exceeded Reminders Card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Notifications & Exceeded Alerts',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Get instant alerts when daily or weekly calorie and macro limits are approached or exceeded.',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Alert when Calories exceeded'),
+                  value: _alertCalories,
+                  onChanged: (v) => setState(() => _alertCalories = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Alert when Protein exceeded'),
+                  value: _alertProtein,
+                  onChanged: (v) => setState(() => _alertProtein = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Alert when Carbs exceeded'),
+                  value: _alertCarbs,
+                  onChanged: (v) => setState(() => _alertCarbs = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Alert when Fat exceeded'),
+                  value: _alertFat,
+                  onChanged: (v) => setState(() => _alertFat = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Monitor Weekly Macro Budgets'),
+                  value: _alertWeekly,
+                  onChanged: (v) => setState(() => _alertWeekly = v),
+                ),
+                const Divider(),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Early Warning Threshold',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      '${_warningPct.round()}%',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.emerald,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  value: _warningPct,
+                  min: 70,
+                  max: 100,
+                  divisions: 6,
+                  activeColor: AppColors.emerald,
+                  label: '${_warningPct.round()}%',
+                  onChanged: (v) => setState(() => _warningPct = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Daily Check-In Reminder (${_reminderHour.toString().padLeft(2, '0')}:00)',
+                  ),
+                  value: _reminderEnabled,
+                  onChanged: (v) => setState(() => _reminderEnabled = v),
+                ),
+                if (_reminderEnabled)
+                  Row(
+                    children: [
+                      const Text(
+                        'Reminder Hour:',
+                        style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(width: 10),
+                      DropdownButton<int>(
+                        value: _reminderHour,
+                        dropdownColor: AppColors.surfaceElevated,
+                        items: [
+                          for (int h = 6; h <= 22; h++)
+                            DropdownMenuItem(
+                              value: h,
+                              child: Text('${h.toString().padLeft(2, '0')}:00'),
+                            ),
+                        ],
+                        onChanged: (h) {
+                          if (h != null) setState(() => _reminderHour = h);
+                        },
+                      ),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: () async {
+                          await store.notifications.sendTestReminder(
+                            reminderHour: _reminderHour,
+                          );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Test reminder notification dispatched.'),
+                            ),
+                          );
+                        },
+                        child: const Text('Test Alert'),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 16),
+
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _saving ? null : _saveTargets,
+            icon: const Icon(Icons.save_outlined),
+            label: Text(_saving ? 'Saving...' : 'Save Daily & Weekly Goals'),
+          ),
+        ),
+
+        const SizedBox(height: 16),
+
+        // AI Connection (Claude / MCP) Card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.hub_outlined, size: 18, color: AppColors.emerald),
+                    SizedBox(width: 8),
+                    Text(
+                      'AI Connection (Claude & MCP)',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Connect your synced nutrition logs, daily/weekly macro budgets, and Health Connect body composition to Claude or any MCP-compatible AI tool via verified bearer auth.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Text(
+                    'MCP Endpoint: POST $mcpDisplayUrl\n'
+                    'Tools: get_nutrition_summary · list_meal_entries · get_body_composition · get_macro_targets',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontFamily: 'monospace',
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _copyingAi ? null : _handleCopyAiConfig,
+                    icon: _copyingAi
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.copy_rounded, size: 16, color: AppColors.emerald),
+                    label: Text(
+                      store.isSignedIn
+                          ? 'Copy Claude / MCP Config (Short-Lived Token)'
+                          : 'Sign In to Generate AI Connection Token',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // Official HPB SG FoodID & Open Food Facts Attribution Card
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Nutrition Data Sources',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                ),
+                SizedBox(height: 6),
+                Text(
+                  SgFoodIdCatalog.attribution,
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+                SizedBox(height: 6),
+                Text(
+                  'Packaged food & barcode nutrition lookups use Open Food Facts (ODbL). '
+                  'Android body composition & weight sync uses Google Health Connect with read-only user consent.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
