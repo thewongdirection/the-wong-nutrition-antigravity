@@ -257,7 +257,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     if (!mounted || saved == null) return;
-    final accepted = widget.store.photoAnalyzer.setUserGeminiApiKey(saved);
+    final accepted = await widget.store.photoAnalyzer.saveUserGeminiApiKey(saved);
+    if (!mounted) return;
     if (!accepted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -271,8 +272,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       SnackBar(
         content: Text(
           widget.store.photoAnalyzer.hasUserGeminiKey
-              ? 'Gemini Vision key saved for this session (never synced to cloud).'
-              : 'Cleared session Gemini Vision key. Using Smart Visual SG FoodID.',
+              ? 'Gemini Vision key saved securely on this device (never uploaded to cloud).'
+              : 'Cleared saved Gemini Vision key. Using Smart Visual SG FoodID.',
         ),
       ),
     );
@@ -783,7 +784,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Expanded(
                       child: Text(
                         store.photoAnalyzer.hasUserGeminiKey
-                            ? 'AI Meal Photo Vision: Gemini Key Active (Session)'
+                            ? 'AI Meal Photo Vision: Gemini Key Saved on Device'
                             : 'AI Meal Photo Vision: Smart Visual (Add Gemini Key)',
                         style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                       ),
@@ -934,7 +935,7 @@ class _GeminiKeySheetState extends State<_GeminiKeySheet> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Optional: paste a Google AI Studio Gemini API key to enable full multimodal plate & ingredient identification. Stored only in memory for this session — never uploaded to cloud storage.',
+              'Optional: paste a Google AI Studio Gemini API key to enable full multimodal plate & ingredient identification. Saved securely on this device only (never uploaded to cloud; cleared on Sign Out).',
               style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 14),

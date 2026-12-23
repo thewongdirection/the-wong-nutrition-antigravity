@@ -14,7 +14,7 @@ class CapturedCameraPhoto {
   /// Higher-resolution bytes (up to ~1024px) used for AI meal identification.
   final Uint8List analysisBytes;
 
-  /// Compact thumbnail bytes (<= 420px) suitable for cloud sync storage.
+  /// Compact JPEG thumbnail bytes (<= 74 KB) guaranteed to fit cloud sync storage.
   final Uint8List thumbnailBytes;
   final String mimeType;
 }
@@ -23,4 +23,19 @@ class CapturedCameraPhoto {
 /// native capture="environment" fallback). Returns null if canceled or unsupported.
 Future<CapturedCameraPhoto?> captureLiveWebCameraPhoto() {
   return impl.captureLiveWebCameraPhoto();
+}
+
+/// Uses hardware-accelerated browser `<canvas>` to adaptively compress any uploaded
+/// photo into a crisp JPEG thumbnail guaranteed under [maxRawBytes] (~74 KB).
+/// Returns null on non-web platforms (where Dart isolate compressor is used).
+Future<Uint8List?> compressWebImageToJpegThumbnail(
+  Uint8List rawBytes, {
+  String mimeType = 'image/jpeg',
+  int maxRawBytes = 74000,
+}) {
+  return impl.compressWebImageToJpegThumbnail(
+    rawBytes,
+    mimeType: mimeType,
+    maxRawBytes: maxRawBytes,
+  );
 }

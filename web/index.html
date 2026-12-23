@@ -83,6 +83,38 @@
           }
         }
 
+        function renderAdaptiveThumbnail(source, srcW, srcH, maxB64Chars) {
+          var steps = [
+            [520, 0.76],
+            [440, 0.68],
+            [360, 0.60],
+            [280, 0.52],
+            [220, 0.44],
+            [180, 0.38],
+            [140, 0.32]
+          ];
+          var lastB64 = '';
+          for (var i = 0; i < steps.length; i++) {
+            var maxDim = steps[i][0];
+            var quality = steps[i][1];
+            var scale = Math.min(1, maxDim / Math.max(srcW || 1, srcH || 1));
+            var w = Math.max(1, Math.round((srcW || 640) * scale));
+            var h = Math.max(1, Math.round((srcH || 480) * scale));
+            var c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            var ctx = c.getContext('2d');
+            if (!ctx) return '';
+            ctx.drawImage(source, 0, 0, w, h);
+            var b64 = (c.toDataURL('image/jpeg', quality).split(',')[1]) || '';
+            lastB64 = b64;
+            if (b64 && b64.length <= maxB64Chars) {
+              return b64;
+            }
+          }
+          return lastB64;
+        }
+
         function encodeCanvasPair(source, srcW, srcH) {
           function renderSized(maxDim, quality) {
             var scale = Math.min(1, maxDim / Math.max(srcW || 1, srcH || 1));
@@ -101,7 +133,7 @@
           if (!analysisBase64) return null;
           return JSON.stringify({
             analysisBase64: analysisBase64,
-            thumbnailBase64: renderSized(380, 0.55),
+            thumbnailBase64: renderAdaptiveThumbnail(source, srcW, srcH, 96000),
             mimeType: 'image/jpeg'
           });
         }
@@ -251,6 +283,54 @@
           if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
           fallbackCaptureInput();
         });
+      });
+    };
+
+    // Standalone adaptive JPEG thumbnail compressor for Web Gallery uploads.
+    window.__wongCompressImageToJpeg = function(base64Input, mimeType, maxBase64Chars) {
+      return new Promise(function(resolve) {
+        try {
+          var safeMime = (mimeType === 'image/png' || mimeType === 'image/webp') ? mimeType : 'image/jpeg';
+          var cap = Number(maxBase64Chars) > 10000 ? Number(maxBase64Chars) : 96000;
+          var img = new Image();
+          img.onload = function() {
+            var steps = [
+              [520, 0.76],
+              [440, 0.68],
+              [360, 0.60],
+              [280, 0.52],
+              [220, 0.44],
+              [180, 0.38],
+              [140, 0.32]
+            ];
+            var lastB64 = '';
+            var srcW = img.naturalWidth || 640;
+            var srcH = img.naturalHeight || 480;
+            for (var i = 0; i < steps.length; i++) {
+              var maxDim = steps[i][0];
+              var quality = steps[i][1];
+              var scale = Math.min(1, maxDim / Math.max(srcW, srcH, 1));
+              var w = Math.max(1, Math.round(srcW * scale));
+              var h = Math.max(1, Math.round(srcH * scale));
+              var c = document.createElement('canvas');
+              c.width = w;
+              c.height = h;
+              var ctx = c.getContext('2d');
+              if (!ctx) return resolve(null);
+              ctx.drawImage(img, 0, 0, w, h);
+              var b64 = (c.toDataURL('image/jpeg', quality).split(',')[1]) || '';
+              lastB64 = b64;
+              if (b64 && b64.length <= cap) {
+                return resolve(b64);
+              }
+            }
+            resolve(lastB64 || null);
+          };
+          img.onerror = function() { resolve(null); };
+          img.src = 'data:' + safeMime + ';base64,' + base64Input;
+        } catch (e) {
+          resolve(null);
+        }
       });
     };
   </script>

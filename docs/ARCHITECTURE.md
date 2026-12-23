@@ -16,7 +16,9 @@ This document describes the application structure, multi-platform configuration 
 │   │   ├── nutrition_store.dart           # ChangeNotifier state store & real-time Firestore sync (6 listeners)
 │   │   ├── food_database_service.dart     # Local search, Open Food Facts search/barcode lookup & parser
 │   │   ├── meal_photo_analyzer.dart       # 3-tier automatic AI meal photo analysis & VisualPlateSignature matcher
-│   │   ├── web_camera_bridge.dart         # Conditional JS-interop bridge (web_camera_bridge_web.dart / _stub.dart)
+│   │   ├── local_key_storage.dart         # LocalSecretStore / SecureLocalSecretStore (Keystore, Keychain, Web Crypto AES-GCM)
+│   │   ├── image_thumbnail_compressor.dart # Pure-Dart isolate adaptive JPEG compressor (<= 74 KB, EXIF strip, upright rotate)
+│   │   ├── web_camera_bridge.dart         # Conditional JS-interop bridge (camera viewfinder + Web canvas JPEG compression)
 │   │   ├── health_connect_service.dart    # Android Health Connect read sync & FitnessGoalCalculator
 │   │   └── notification_service.dart      # MacroAlertEvaluator & flutter_local_notifications dispatcher
 │   ├── screens/
@@ -35,7 +37,7 @@ This document describes the application structure, multi-platform configuration 
 ├── firebase-applet-config.json            # Firebase projectId & firestoreDatabaseId config loaded by server.js
 ├── android/                               # Android API 26–36 (compileSdk 37, targetSdk 36, FlutterFragmentActivity, least-privilege manifest)
 ├── ios/                                   # iOS 17 & 18 (IPHONEOS_DEPLOYMENT_TARGET 17.0, Info.plist privacy keys, GoogleService-Info.plist)
-├── web/                                   # Web shell (index.html with localhost normalization + __wongCaptureCameraPhoto viewfinder)
+├── web/                                   # Web shell (index.html: localhost redirect, __wongCaptureCameraPhoto & __wongCompressImageToJpeg)
 └── test/                                  # Flutter unit/widget/adaptive/vision tests & Node.js server security tests
 ```
 
@@ -195,34 +197,51 @@ Flutter Client (FoodDatabaseService)
   4. `parseOpenFoodFactsProduct()` prefers `_serving` nutriments when `energy-kcal_serving` is present and falls back to `_100g` (converting kJ via `/ 4.184` and sodium g → mg via `× 1000`).
   5. Logging a scanned item auto-caches it into `customFoods/{uid}_bc_{barcode}` (skipped if already cached).
 
-## 7. Direct Camera Capture & Automatic AI Meal Photo Analysis
+## 7. Direct Camera Capture, Adaptive JPEG Compression & AI Meal Photo Analysis
 
 ```text
 MealPhotoSheet ("Take Photo" / "Gallery")
  ├── Web / PWA ──► web_camera_bridge.dart (dart.library.js_interop)
- │                  └── web/index.html: window.__wongCaptureCameraPhoto()
- │                       ├── Live rear getUserMedia viewfinder (1280×960, Flip, Shutter, Esc)
- │                       │    └─► Dual canvas JPEGs: analysisBase64 (<=1024px) + thumbnailBase64 (<=380px)
- │                       └── Fallback: hidden <input type="file" accept="image/*" capture="environment">
+ │                  ├── web/index.html: window.__wongCaptureCameraPhoto()
+ │                  │    ├── Live rear getUserMedia viewfinder (1280×960, Flip, Shutter, Esc)
+ │                  │    └── Fallback: hidden <input type="file" accept="image/*" capture="environment">
+ │                  └── web/index.html: window.__wongCompressImageToJpeg()
+ │                       └─► HTML5 <canvas> adaptive JPEG (<= 74 KB raw, EXIF/GPS stripped)
  ├── Android / iOS ──► ImagePicker (CameraDevice.rear, max 1024×1024, quality 80)
- │                      └─► Compact 320px thumbnail for Firestore sync (<=110 KB photoDataUrl)
+ │                      └─► ImageThumbnailCompressor.compressToJpeg() (background isolate)
+ │                           └─► EXIF/GPS-stripped, upright-rotated JPEG <= 74 KB raw
  │
  └── MealPhotoAnalyzerService.analyzePhoto() (3-Tier Automatic Pipeline)
       ├── Tier 1A: Hosted POST /api/food/analyze-photo (Gemini 2.5 Flash, Bearer token quota gate)
-      ├── Tier 1B: Optional in-memory user Gemini API key (x-goog-api-key header, cleared on sign-out)
+      ├── Tier 1B: Optional user Gemini API key (encrypted local device storage via LocalSecretStore)
       └── Tier 2 : 100% offline VisualPlateSignature (48×48 RGBA pixel cues) + HPB SG FoodID ranker
 ```
 
 ### Web Live Viewfinder & Native Camera Bridge
 
-- **`lib/services/web_camera_bridge.dart` (+ `_web.dart` / `_stub.dart`)**: Uses conditional `dart.library.js_interop` imports so Web calls `window.__wongCaptureCameraPhoto()` while Android/iOS compile to a zero-overhead no-op stub and use native `ImagePicker` with `preferredCameraDevice: CameraDevice.rear`.
-- **`web/index.html` (`window.__wongCaptureCameraPhoto`)**: Renders a dark-mode `role="dialog"` rear-camera viewfinder (`facingMode: { ideal: 'environment' }`, `audio: false`) with dashed plate reticle, Flip toggle, `72×72` emerald shutter button, Escape/Cancel dismissal, monotonic `streamSeq` race-guard + track cleanup, and automatic fallback to `<input type="file" accept="image/*" capture="environment">` when `getUserMedia` is unavailable or denied. Outputs both a high-detail `analysisBase64` (`<= 1024px`, JPEG `0.82`) for AI vision and a compact `thumbnailBase64` (`<= 380px`, JPEG `0.55`) for cloud sync.
-- **Android Manifest Camera Support**: `AndroidManifest.xml` declares `<uses-feature android:name="android.hardware.camera" android:required="false" />` (so devices without cameras remain eligible) and `<intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>` under `<queries>` for Android 11+ package visibility.
+- **`lib/services/web_camera_bridge.dart` (+ `_web.dart` / `_stub.dart`)**: Uses conditional `dart.library.js_interop` imports so Web calls `window.__wongCaptureCameraPhoto()` and `window.__wongCompressImageToJpeg()` while Android/iOS compile to a zero-overhead stub and use native `ImagePicker` (`preferredCameraDevice: CameraDevice.rear`).
+- **`web/index.html` (`window.__wongCaptureCameraPhoto` & `window.__wongCompressImageToJpeg`)**:
+  - Live viewfinder renders a dark-mode `role="dialog"` rear camera (`facingMode: { ideal: 'environment' }`, `audio: false`) with plate reticle, Flip toggle, `72×72` emerald shutter button, Escape/Cancel dismissal, monotonic `streamSeq` race-guard + track cleanup, and fallback to `<input type="file" accept="image/*" capture="environment">`.
+  - `window.__wongCompressImageToJpeg(base64Input, mimeType, maxBase64Chars)` (bridged by `compressWebImageToJpegThumbnail()`) re-encodes Web Gallery uploads via HTML5 `<canvas>` across 7 adaptive `(maxDim, quality)` steps (`520@0.76` down to `140@0.32`), stripping EXIF/GPS metadata and guaranteeing synced thumbnails stay `<= 74 KB` raw.
+- **Android Manifest Camera Support**: `AndroidManifest.xml` declares `<uses-feature android:name="android.hardware.camera" android:required="false" />` and `<intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>` under `<queries>`.
+
+### Isolate Adaptive JPEG Thumbnail Compressor (`lib/services/image_thumbnail_compressor.dart`)
+
+- `ImageThumbnailCompressor.compressToJpeg(rawBytes, maxRawBytes: 74000)` runs pure-Dart `package:image` decoding/encoding in a background isolate (`compute(_compressSync, ...)`), rejecting inputs `> 20 MB`.
+- Always re-encodes to JPEG so camera EXIF and GPS metadata are stripped, calls `img.bakeOrientation(decoded)` to bake upright rotation, and steps adaptively through `(520, 76)`, `(440, 68)`, `(360, 60)`, `(280, 52)`, `(220, 44)`, `(180, 38)`, and `(140, 32)` until `<= 74,000` raw bytes (`~98.7 KB` base64 + `23 B` data URI header, safely under Firestore's `110,000`-char `photoDataUrl` ceiling).
+
+### Encrypted Local Key Storage (`lib/services/local_key_storage.dart`)
+
+- `LocalSecretStore` abstracts encrypted local persistence for optional user-owned Gemini Vision keys (`MemorySecretStore` for deterministic unit/widget tests; `SecureLocalSecretStore` in production using `flutter_secure_storage` under key `wong_nutrition_gemini_vision_key`):
+  - **Android**: Android Keystore
+  - **iOS**: iOS Keychain configured with `IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device)` (excluded from iCloud backups)
+  - **Web**: Web Crypto AES-GCM encrypted browser storage
+- `NutritionStore.initialize()` loads any saved local key via `photoAnalyzer.loadSavedGeminiKey()`; `ProfileScreen` persists or clears via `photoAnalyzer.saveUserGeminiApiKey()`; explicit `NutritionStore.signOut()` wipes both in-memory and device-stored copies via `photoAnalyzer.clearSavedGeminiKey()`.
 
 ### 3-Tier Automatic Meal Photo Analyzer (`lib/services/meal_photo_analyzer.dart`)
 
 1. **Tier 1A — Hosted Cloud Vision (`POST /api/food/analyze-photo`)**: When `base64Image.length <= 1,950,000`, posts image bytes, normalized MIME type, `mealType`, and single-line filename `hint` (with Firebase `Authorization: Bearer <idToken>` when signed in; 18 s timeout). Returns structured dish name, serving label, confidence (`high`/`medium`/`low`), total macros, notes, and up to 10 itemized `AnalyzedMealComponent` entries, automatically enriched with matching HPB SG FoodID alternatives.
-2. **Tier 1B — Optional Session-Only Gemini Vision Key**: If the hosted endpoint is unconfigured/unavailable and the user entered an optional Gemini API key for the current session in **Profile**, calls `generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent` with the key in the `x-goog-api-key` header (20 s timeout). The key is held strictly in memory on `MealPhotoAnalyzerService`, cleared on sign-out and `dispose()`, and never written to Firestore.
+2. **Tier 1B — Optional Encrypted Local Gemini Vision Key**: If the hosted endpoint is unconfigured/unavailable and the user saved an optional Gemini API key in **Profile** (`SecureLocalSecretStore`), calls `generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent` with the key in the `x-goog-api-key` header (20 s timeout). Never uploaded to Firestore.
 3. **Tier 2 — Offline On-Device Visual + HPB SG FoodID Matcher (`analyzeLocally`)**: Downsamples captured bytes to a `48×48` RGBA frame via `ui.instantiateImageCodec` to compute `VisualPlateSignature` ratios (`greenRatio`, `warmAmberRatio`, `redSpiceRatio`, `brightStarchRatio`, `darkRoastRatio`, `avgBrightness`), then ranks all 55 built-in HPB SG FoodID dishes using filename cues, meal-time priors, and color ratios to return the top match and 6 one-tap alternatives with zero network dependency.
 
 ## 8. Hosted MCP JSON-RPC 2.0 & AI REST Server (`server.js`)

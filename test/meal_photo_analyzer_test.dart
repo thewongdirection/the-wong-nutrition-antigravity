@@ -4,8 +4,11 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:the_wong_nutrition/models/nutrition_models.dart';
+import 'package:the_wong_nutrition/services/image_thumbnail_compressor.dart';
+import 'package:the_wong_nutrition/services/local_key_storage.dart';
 import 'package:the_wong_nutrition/services/meal_photo_analyzer.dart';
 import 'package:the_wong_nutrition/services/nutrition_store.dart';
 import 'package:the_wong_nutrition/theme/app_theme.dart';
@@ -320,9 +323,15 @@ void main() {
           ),
         ),
       );
-      // Pump post-frame callback and allow native dart:ui image decoding to finish outside FakeAsync
+      // Wait deterministically for background isolate JPEG compression + native dart:ui decode
       await tester.pump();
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+      for (int i = 0; i < 60; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+        if (find.text('AI Vision · HIGH confidence').evaluate().isNotEmpty) {
+          break;
+        }
+      }
       await tester.pumpAndSettle();
 
       expect(find.text('AI Vision · HIGH confidence'), findsOneWidget);
@@ -339,6 +348,64 @@ void main() {
       expect(store.selectedDayMeals.length, 1);
       expect(store.selectedDayMeals.first.foodName, 'Sliced Fish Soup with Bee Hoon');
       expect(store.selectedDayMeals.first.calories, 395);
+    });
+  });
+
+  group('Persistent local Gemini key & adaptive JPEG thumbnail tests', () {
+    test('persists valid Gemini key in LocalSecretStore across restarts and clears on signOut', () async {
+      final secretStore = MemorySecretStore();
+      final firstAnalyzer = MealPhotoAnalyzerService(secretStore: secretStore);
+      addTearDown(firstAnalyzer.dispose);
+
+      expect(await firstAnalyzer.saveUserGeminiApiKey('AIzaSyPersistedKey777'), isTrue);
+      expect(await secretStore.readGeminiKey(), 'AIzaSyPersistedKey777');
+
+      // Malformed key is rejected without overwriting stored key
+      expect(await firstAnalyzer.saveUserGeminiApiKey('bad key with spaces'), isFalse);
+      expect(await secretStore.readGeminiKey(), 'AIzaSyPersistedKey777');
+
+      // Fresh app instance auto-loads persisted key via NutritionStore.initialize()
+      final restartedStore = NutritionStore(
+        enableFirebase: false,
+        photoAnalyzer: MealPhotoAnalyzerService(secretStore: secretStore),
+      );
+      addTearDown(restartedStore.dispose);
+      await restartedStore.initialize();
+      expect(restartedStore.photoAnalyzer.hasUserGeminiKey, isTrue);
+      expect(restartedStore.photoAnalyzer.userGeminiApiKey, 'AIzaSyPersistedKey777');
+
+      // Explicit signOut clears both memory and local secret store
+      await restartedStore.signOut();
+      expect(restartedStore.photoAnalyzer.hasUserGeminiKey, isFalse);
+      expect(await secretStore.readGeminiKey(), isEmpty);
+    });
+
+    test('compresses large high-entropy PNG photo into valid <= 74 KB JPEG accepted by Firestore sanitizer', () async {
+      // Build a realistic noisy 900x650 PNG that starts far above the 80 KB cap
+      final canvas = img.Image(width: 900, height: 650);
+      for (int y = 0; y < canvas.height; y++) {
+        for (int x = 0; x < canvas.width; x++) {
+          final r = ((x * 13 + y * 7) ^ (x * y)) & 0xFF;
+          final g = ((x * 5 + y * 17) ^ (x + y * 3)) & 0xFF;
+          final b = ((x * 19 + y * 3) ^ (x * 2 + y)) & 0xFF;
+          canvas.setPixelRgb(x, y, r, g, b);
+        }
+      }
+      final largePng = Uint8List.fromList(img.encodePng(canvas));
+      expect(largePng.length, greaterThan(150000));
+
+      final compressedJpeg = await ImageThumbnailCompressor.compressToJpeg(largePng);
+
+      // Authentic JPEG magic bytes (FF D8 FF) and strictly <= 74 KB
+      expect(compressedJpeg[0], 0xFF);
+      expect(compressedJpeg[1], 0xD8);
+      expect(compressedJpeg[2], 0xFF);
+      expect(compressedJpeg.length, lessThanOrEqualTo(ImageThumbnailCompressor.defaultMaxRawBytes));
+
+      // Resulting data URL passes Firestore photoDataUrl sanitizer cleanly (non-empty)
+      final dataUrl = 'data:image/jpeg;base64,${base64Encode(compressedJpeg)}';
+      expect(InputSanitizer.sanitizePhotoDataUrl(dataUrl), isNotEmpty);
+      expect(dataUrl.length, lessThanOrEqualTo(110000));
     });
   });
 }

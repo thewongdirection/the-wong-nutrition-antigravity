@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/sg_food_id_catalog.dart';
 import '../models/nutrition_models.dart';
+import 'local_key_storage.dart';
 
 String _cleanSingleLine(String? input, {int maxLength = 160, String fallback = ''}) {
   final raw = (input ?? '')
@@ -260,22 +261,33 @@ class MealPhotoAnalyzerService {
   MealPhotoAnalyzerService({
     http.Client? client,
     String? apiBaseUrl,
+    LocalSecretStore? secretStore,
   })  : _ownsClient = client == null,
         _client = client ?? http.Client(),
-        _apiBaseUrl = apiBaseUrl ?? _defaultBaseUrl();
+        _apiBaseUrl = apiBaseUrl ?? _defaultBaseUrl(),
+        _secretStore = secretStore ?? SecureLocalSecretStore();
 
   final bool _ownsClient;
   final http.Client _client;
   final String _apiBaseUrl;
+  final LocalSecretStore _secretStore;
 
-  /// Optional in-memory user Gemini API key (configured in Profile -> AI Meal Vision).
-  /// Never serialized to Firestore or logs.
+  /// Optional user Gemini API key stored strictly locally on-device (Android Keystore /
+  /// iOS Keychain / encrypted browser storage). Never serialized to Firestore or logs.
   String _userGeminiApiKey = '';
 
   String get userGeminiApiKey => _userGeminiApiKey;
   bool get hasUserGeminiKey => _userGeminiApiKey.trim().isNotEmpty;
 
-  /// Sets or clears the session-only Gemini API key. Returns `false` if rejected.
+  /// Loads any previously saved local Gemini API key on app startup.
+  Future<void> loadSavedGeminiKey() async {
+    final stored = await _secretStore.readGeminiKey();
+    if (stored.isNotEmpty) {
+      setUserGeminiApiKey(stored);
+    }
+  }
+
+  /// Sets or clears the in-memory Gemini API key. Returns `false` if malformed.
   bool setUserGeminiApiKey(String key) {
     final trimmed = key.trim();
     if (trimmed.isEmpty) {
@@ -287,6 +299,23 @@ class MealPhotoAnalyzerService {
     }
     _userGeminiApiKey = trimmed;
     return true;
+  }
+
+  /// Validates and persists (or clears) the Gemini API key in encrypted local device storage.
+  Future<bool> saveUserGeminiApiKey(String key) async {
+    if (!setUserGeminiApiKey(key)) return false;
+    if (_userGeminiApiKey.isEmpty) {
+      await _secretStore.deleteGeminiKey();
+    } else {
+      await _secretStore.writeGeminiKey(_userGeminiApiKey);
+    }
+    return true;
+  }
+
+  /// Wipes both in-memory and locally stored Gemini API key (e.g., on explicit sign-out).
+  Future<void> clearSavedGeminiKey() async {
+    _userGeminiApiKey = '';
+    await _secretStore.deleteGeminiKey();
   }
 
   void dispose() {
