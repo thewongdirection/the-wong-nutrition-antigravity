@@ -45,11 +45,11 @@ jobs:
           node --check server.js
           node --test test/server_security_test.mjs
 
-      - name: Build Android API 36 APK
-        run: flutter build apk --debug
+      - name: Build Android API 36/37 Release APK
+        run: flutter build apk --release
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: the-wong-nutrition-android-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: build/app/outputs/flutter-apk/app-release.apk

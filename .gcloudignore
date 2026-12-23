@@ -19,6 +19,7 @@ build/flutter_assets/
 .gradle/
 *.iml
 *.apk
+!build/web/downloads/the-wong-nutrition.apk
 *.aab
 *.map
 *.d.ts

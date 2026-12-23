@@ -52,6 +52,7 @@ const MIME_TYPES = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
+  '.apk': 'application/vnd.android.package-archive',
 };
 
 const SECURITY_HEADERS = {
@@ -574,11 +575,16 @@ const server = http.createServer(async (req, res) => {
         }
       });
       stream.on('open', () => {
-        res.writeHead(200, {
+        const headers = {
           ...SECURITY_HEADERS,
           'Content-Type': contentType,
           'Cache-Control': cacheHeader,
-        });
+        };
+        if (ext === '.apk') {
+          headers['Content-Disposition'] = 'attachment; filename="the-wong-nutrition.apk"';
+          headers['Content-Length'] = String(stats.size);
+        }
+        res.writeHead(200, headers);
         if (req.method === 'HEAD') {
           stream.destroy();
           res.end();
