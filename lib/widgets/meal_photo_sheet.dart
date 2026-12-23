@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
@@ -7,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/sg_food_id_catalog.dart';
 import '../models/nutrition_models.dart';
+import '../services/image_thumbnail_compressor.dart';
 import '../services/meal_photo_analyzer.dart';
 import '../services/nutrition_store.dart';
 import '../services/web_camera_bridge.dart';
@@ -60,14 +60,15 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
     super.initState();
     _mealType = widget.initialMealType;
     if (widget.initialPhotoBytes != null && widget.initialPhotoBytes!.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _acceptPhotoBytes(
-            analysisBytes: widget.initialPhotoBytes!,
-            thumbnailBytes: widget.initialPhotoBytes!,
-            hint: widget.initialPhotoHint,
-          );
-        }
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        final thumbBytes = await _createCompactThumbnail(widget.initialPhotoBytes!);
+        if (!mounted) return;
+        await _acceptPhotoBytes(
+          analysisBytes: widget.initialPhotoBytes!,
+          thumbnailBytes: thumbBytes,
+          hint: widget.initialPhotoHint,
+        );
       });
     }
   }
@@ -136,30 +137,24 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
     }
   }
 
-  /// Downscales oversized native captures into a compact raster thumbnail so cloud sync succeeds.
+  /// Adaptively compresses any camera or gallery photo into a crisp EXIF-stripped JPEG
+  /// thumbnail guaranteed <= 74 KB so cloud sync always succeeds cleanly.
   Future<Uint8List> _createCompactThumbnail(Uint8List rawBytes) async {
-    // Already compact enough for Firestore photoDataUrl cap (~80 KB raw -> ~106 KB base64).
-    if (rawBytes.length <= 75000) return rawBytes;
-    ui.Codec? codec;
-    ui.Image? image;
-    try {
-      codec = await ui.instantiateImageCodec(
+    final detectedMime = _detectImageMime(rawBytes);
+    if (kIsWeb) {
+      final webThumb = await compressWebImageToJpegThumbnail(
         rawBytes,
-        targetWidth: 320,
+        mimeType: detectedMime,
+        maxRawBytes: ImageThumbnailCompressor.defaultMaxRawBytes,
       );
-      final frame = await codec.getNextFrame();
-      image = frame.image;
-      final pngData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (pngData != null && pngData.lengthInBytes <= 80000) {
-        return pngData.buffer.asUint8List();
+      if (webThumb != null && webThumb.isNotEmpty) {
+        return webThumb;
       }
-    } catch (_) {
-      // Fall through to original bytes (sanitizer will safely omit oversized thumbnail).
-    } finally {
-      image?.dispose();
-      codec?.dispose();
     }
-    return rawBytes;
+    return ImageThumbnailCompressor.compressToJpeg(
+      rawBytes,
+      maxRawBytes: ImageThumbnailCompressor.defaultMaxRawBytes,
+    );
   }
 
   Future<void> _acceptPhotoBytes({

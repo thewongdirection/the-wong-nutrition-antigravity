@@ -133,6 +133,8 @@ class NutritionStore extends ChangeNotifier {
     if (_initialized) return;
     _initialized = true;
     await notifications.initialize();
+    await photoAnalyzer.loadSavedGeminiKey();
+    _safeNotify();
     if (!enableFirebase) return;
 
     try {
@@ -159,7 +161,6 @@ class NutritionStore extends ChangeNotifier {
     _popupFallbackNeeded = false;
 
     if (nextUser == null) {
-      photoAnalyzer.setUserGeminiApiKey('');
       _syncStatus = SyncStatus.signedOut;
       _statusMessage = 'Sign in with Google to sync across devices.';
       _profile = UserProfile.defaults();
@@ -401,9 +402,11 @@ class NutritionStore extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await photoAnalyzer.clearSavedGeminiKey();
     if (_auth != null) {
       await _auth!.signOut();
     }
+    _safeNotify();
   }
 
   Future<User?> _ensureAuthenticatedForWrite() async {
