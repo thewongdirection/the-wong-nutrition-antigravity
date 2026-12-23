@@ -123,10 +123,12 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
       final fullBytes = await file.readAsBytes();
       if (fullBytes.isEmpty) return;
 
-      final thumbBytes = await _createCompactThumbnail(fullBytes);
+      final analysisBytes = await _createAnalysisImage(fullBytes);
+      final thumbBytes = await _createCompactThumbnail(analysisBytes);
       await _acceptPhotoBytes(
-        analysisBytes: fullBytes,
+        analysisBytes: analysisBytes,
         thumbnailBytes: thumbBytes,
+        mimeType: 'image/jpeg',
         hint: file.name,
       );
     } catch (_) {
@@ -135,6 +137,27 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
         const SnackBar(content: Text('Could not access camera or selected image.')),
       );
     }
+  }
+
+  /// Compresses raw multi-MB camera/gallery photos to a crisp 1024px JPEG (<= 550 KB)
+  /// so Gemini Vision uploads reliably and fast on mobile networks.
+  Future<Uint8List> _createAnalysisImage(Uint8List rawBytes) async {
+    final detectedMime = _detectImageMime(rawBytes);
+    if (kIsWeb) {
+      final webAnalysis = await compressWebImageToJpegThumbnail(
+        rawBytes,
+        mimeType: detectedMime,
+        maxRawBytes: ImageThumbnailCompressor.analysisMaxRawBytes,
+        startMaxDim: 1024,
+      );
+      if (webAnalysis != null && webAnalysis.isNotEmpty) {
+        return webAnalysis;
+      }
+    }
+    return ImageThumbnailCompressor.compressForAnalysis(
+      rawBytes,
+      maxRawBytes: ImageThumbnailCompressor.analysisMaxRawBytes,
+    );
   }
 
   /// Adaptively compresses any camera or gallery photo into a crisp EXIF-stripped JPEG
@@ -146,6 +169,7 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
         rawBytes,
         mimeType: detectedMime,
         maxRawBytes: ImageThumbnailCompressor.defaultMaxRawBytes,
+        startMaxDim: 520,
       );
       if (webThumb != null && webThumb.isNotEmpty) {
         return webThumb;
@@ -612,9 +636,16 @@ class _AnalysisSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasDiagnostic = !result.isCloudAi && (result.diagnosticMessage?.isNotEmpty ?? false);
+    final accentColor = result.isCloudAi
+        ? AppColors.emerald
+        : (hasDiagnostic ? AppColors.warningAmber : AppColors.textSecondary);
+
     final badgeLabel = result.isCloudAi
-        ? 'AI Vision · ${result.confidence.toUpperCase()} confidence'
-        : 'Smart Visual Match · HPB SG FoodID';
+        ? 'Gemini Vision · ${result.modelUsed.isNotEmpty ? result.modelUsed : 'gemini-2.5-flash'} · ${result.confidence.toUpperCase()} confidence'
+        : (hasDiagnostic
+            ? 'Gemini Vision Error · Showing Offline Estimate'
+            : 'Offline Color Estimate · No Gemini Key Active');
 
     return Container(
       width: double.infinity,
@@ -625,7 +656,9 @@ class _AnalysisSummaryCard extends StatelessWidget {
         border: Border.all(
           color: result.isCloudAi
               ? AppColors.emerald.withValues(alpha: 0.55)
-              : AppColors.border,
+              : (hasDiagnostic
+                  ? AppColors.warningAmber.withValues(alpha: 0.65)
+                  : AppColors.border),
         ),
       ),
       child: Column(
@@ -636,18 +669,20 @@ class _AnalysisSummaryCard extends StatelessWidget {
               Icon(
                 result.isCloudAi
                     ? Icons.auto_awesome_rounded
-                    : Icons.insights_rounded,
+                    : (hasDiagnostic
+                        ? Icons.warning_amber_rounded
+                        : Icons.insights_rounded),
                 size: 16,
-                color: AppColors.emerald,
+                color: accentColor,
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   badgeLabel,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
-                    color: AppColors.emerald,
+                    color: accentColor,
                   ),
                 ),
               ),
@@ -700,7 +735,10 @@ class _AnalysisSummaryCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               result.notes,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: hasDiagnostic ? AppColors.warningAmber : AppColors.textSecondary,
+              ),
             ),
           ],
         ],

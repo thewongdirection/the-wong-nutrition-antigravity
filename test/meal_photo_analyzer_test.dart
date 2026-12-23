@@ -328,13 +328,13 @@ void main() {
       for (int i = 0; i < 60; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
         await tester.pump();
-        if (find.text('AI Vision · HIGH confidence').evaluate().isNotEmpty) {
+        if (find.text('Gemini Vision · gemini-2.5-flash · HIGH confidence').evaluate().isNotEmpty) {
           break;
         }
       }
       await tester.pumpAndSettle();
 
-      expect(find.text('AI Vision · HIGH confidence'), findsOneWidget);
+      expect(find.text('Gemini Vision · gemini-2.5-flash · HIGH confidence'), findsOneWidget);
       expect(find.text('Sliced Fish · 155 kcal'), findsOneWidget);
       expect(find.text('Log 395 kcal to Lunch'), findsOneWidget);
 
@@ -380,7 +380,7 @@ void main() {
       expect(await secretStore.readGeminiKey(), isEmpty);
     });
 
-    test('compresses large high-entropy PNG photo into valid <= 74 KB JPEG accepted by Firestore sanitizer', () async {
+    test('compresses large high-entropy PNG photo into valid <= 74 KB JPEG thumbnail and <= 550 KB analysis JPEG', () async {
       // Build a realistic noisy 900x650 PNG that starts far above the 80 KB cap
       final canvas = img.Image(width: 900, height: 650);
       for (int y = 0; y < canvas.height; y++) {
@@ -394,6 +394,11 @@ void main() {
       final largePng = Uint8List.fromList(img.encodePng(canvas));
       expect(largePng.length, greaterThan(150000));
 
+      final analysisJpeg = await ImageThumbnailCompressor.compressForAnalysis(largePng);
+      expect(analysisJpeg[0], 0xFF);
+      expect(analysisJpeg[1], 0xD8);
+      expect(analysisJpeg.length, lessThanOrEqualTo(ImageThumbnailCompressor.analysisMaxRawBytes));
+
       final compressedJpeg = await ImageThumbnailCompressor.compressToJpeg(largePng);
 
       // Authentic JPEG magic bytes (FF D8 FF) and strictly <= 74 KB
@@ -406,6 +411,115 @@ void main() {
       final dataUrl = 'data:image/jpeg;base64,${base64Encode(compressedJpeg)}';
       expect(InputSanitizer.sanitizePhotoDataUrl(dataUrl), isNotEmpty);
       expect(dataUrl.length, lessThanOrEqualTo(110000));
+    });
+
+    test('skips Gemini thought parts, falls back across model chain, and surfaces real HTTP errors', () async {
+      // 1. Thought part in parts[0] + JSON in parts[1] + model 404 fallback
+      int geminiCalls = 0;
+      final fallbackClient = MockClient((request) async {
+        if (request.url.path == '/api/food/analyze-photo') {
+          return http.Response(jsonEncode({'analyzer': 'unavailable'}), 200);
+        }
+        geminiCalls++;
+        if (request.url.path.contains('gemini-2.5-flash:')) {
+          return http.Response(jsonEncode({'error': {'message': 'Model not found'}}), 404);
+        }
+        return http.Response(
+          jsonEncode({
+            'candidates': [
+              {
+                'content': {
+                  'parts': [
+                    {'thought': true, 'text': 'I see Japanese zenzai red bean soup with mochi and green tea.'},
+                    {
+                      'text': jsonEncode({
+                        'dishName': 'Japanese Zenzai Red Bean Soup & Green Tea',
+                        'servingLabel': '1 dessert set',
+                        'confidence': 'high',
+                        'calories': 295,
+                        'proteinG': 7,
+                        'carbsG': 62,
+                        'fatG': 1.5,
+                        'notes': 'Sweet red bean soup with grilled mochi and unsweetened sencha.',
+                        'items': [
+                          {
+                            'name': 'Zenzai Red Bean Soup with Mochi',
+                            'portion': '1 bowl',
+                            'calories': 295,
+                            'proteinG': 7,
+                            'carbsG': 62,
+                            'fatG': 1.5,
+                          },
+                          {
+                            'name': 'Japanese Green Tea',
+                            'portion': '1 cup',
+                            'calories': 0,
+                            'proteinG': 0,
+                            'carbsG': 0,
+                            'fatG': 0,
+                          },
+                        ],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          200,
+        );
+      });
+
+      final analyzer = MealPhotoAnalyzerService(
+        client: fallbackClient,
+        apiBaseUrl: 'https://example.test',
+        secretStore: MemorySecretStore(),
+      );
+      addTearDown(analyzer.dispose);
+      analyzer.setUserGeminiApiKey('AIzaSyValidTestKey123');
+
+      final res = await analyzer.analyzePhoto(
+        imageBytes: _samplePngBytes,
+        mealType: MealType.snack,
+        mimeType: 'image/png',
+      );
+      expect(geminiCalls, 2);
+      expect(res.isCloudAi, isTrue);
+      expect(res.modelUsed, 'gemini-3.5-flash-lite');
+      expect(res.dishName, 'Japanese Zenzai Red Bean Soup & Green Tea');
+      expect(res.items.length, 2);
+
+      // 2. Invalid key (HTTP 400) surfaces diagnosticMessage clearly instead of silent failure
+      final badKeyClient = MockClient((request) async {
+        if (request.url.path == '/api/food/analyze-photo') {
+          return http.Response(jsonEncode({'analyzer': 'unavailable'}), 200);
+        }
+        return http.Response(
+          jsonEncode({'error': {'message': 'API key not valid. Please pass a valid API key.'}}),
+          400,
+        );
+      });
+      final badAnalyzer = MealPhotoAnalyzerService(
+        client: badKeyClient,
+        apiBaseUrl: 'https://example.test',
+        secretStore: MemorySecretStore(),
+      );
+      addTearDown(badAnalyzer.dispose);
+      badAnalyzer.setUserGeminiApiKey('AIzaSyInvalidKey');
+
+      final errRes = await badAnalyzer.analyzePhoto(
+        imageBytes: _samplePngBytes,
+        mealType: MealType.lunch,
+        mimeType: 'image/png',
+      );
+      expect(errRes.isCloudAi, isFalse);
+      expect(errRes.diagnosticMessage, contains('HTTP 400'));
+      expect(errRes.diagnosticMessage, contains('API key not valid'));
+
+      // 3. testGeminiApiKey returns ok=false with real error message
+      final ping = await badAnalyzer.testGeminiApiKey('AIzaSyInvalidKey');
+      expect(ping.ok, isFalse);
+      expect(ping.message, contains('HTTP 400'));
     });
   });
 }

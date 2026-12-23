@@ -17,7 +17,7 @@ This document describes the application structure, multi-platform configuration 
 │   │   ├── food_database_service.dart     # Local search, Open Food Facts search/barcode lookup & parser
 │   │   ├── meal_photo_analyzer.dart       # 3-tier automatic AI meal photo analysis & VisualPlateSignature matcher
 │   │   ├── local_key_storage.dart         # LocalSecretStore / SecureLocalSecretStore (Keystore, Keychain, Web Crypto AES-GCM)
-│   │   ├── image_thumbnail_compressor.dart # Pure-Dart isolate adaptive JPEG compressor (<= 74 KB, EXIF strip, upright rotate)
+│   │   ├── image_thumbnail_compressor.dart # Dual-tier isolate JPEG compressor (<= 550 KB analysis + <= 74 KB EXIF-stripped thumb)
 │   │   ├── web_camera_bridge.dart         # Conditional JS-interop bridge (camera viewfinder + Web canvas JPEG compression)
 │   │   ├── health_connect_service.dart    # Android Health Connect read sync & FitnessGoalCalculator
 │   │   └── notification_service.dart      # MacroAlertEvaluator & flutter_local_notifications dispatcher
@@ -208,13 +208,14 @@ MealPhotoSheet ("Take Photo" / "Gallery")
  │                  └── web/index.html: window.__wongCompressImageToJpeg()
  │                       └─► HTML5 <canvas> adaptive JPEG (<= 74 KB raw, EXIF/GPS stripped)
  ├── Android / iOS ──► ImagePicker (CameraDevice.rear, max 1024×1024, quality 80)
- │                      └─► ImageThumbnailCompressor.compressToJpeg() (background isolate)
- │                           └─► EXIF/GPS-stripped, upright-rotated JPEG <= 74 KB raw
+ │                      └─► ImageThumbnailCompressor (background isolate, EXIF/GPS-stripped, upright-rotated)
+ │                           ├── compressForAnalysis(): 1024px JPEG <= 550 KB raw for AI Vision
+ │                           └── compressToJpeg()     : <= 74 KB raw thumbnail for Firestore sync
  │
  └── MealPhotoAnalyzerService.analyzePhoto() (3-Tier Automatic Pipeline)
       ├── Tier 1A: Hosted POST /api/food/analyze-photo (Gemini 2.5 Flash, Bearer token quota gate)
-      ├── Tier 1B: Optional user Gemini API key (encrypted local device storage via LocalSecretStore)
-      └── Tier 2 : 100% offline VisualPlateSignature (48×48 RGBA pixel cues) + HPB SG FoodID ranker
+      ├── Tier 1B: Optional encrypted local Gemini key (OpenAPI responseSchema, thought-part filter, model fallback)
+      └── Tier 2 : 100% offline VisualPlateSignature (48×48 RGBA pixel cues) + HPB SG FoodID ranker + diagnostics
 ```
 
 ### Web Live Viewfinder & Native Camera Bridge
@@ -225,24 +226,29 @@ MealPhotoSheet ("Take Photo" / "Gallery")
   - `window.__wongCompressImageToJpeg(base64Input, mimeType, maxBase64Chars)` (bridged by `compressWebImageToJpegThumbnail()`) re-encodes Web Gallery uploads via HTML5 `<canvas>` across 7 adaptive `(maxDim, quality)` steps (`520@0.76` down to `140@0.32`), stripping EXIF/GPS metadata and guaranteeing synced thumbnails stay `<= 74 KB` raw.
 - **Android Manifest Camera Support**: `AndroidManifest.xml` declares `<uses-feature android:name="android.hardware.camera" android:required="false" />` and `<intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>` under `<queries>`.
 
-### Isolate Adaptive JPEG Thumbnail Compressor (`lib/services/image_thumbnail_compressor.dart`)
+### Dual-Tier Isolate JPEG Compressor (`lib/services/image_thumbnail_compressor.dart`)
 
-- `ImageThumbnailCompressor.compressToJpeg(rawBytes, maxRawBytes: 74000)` runs pure-Dart `package:image` decoding/encoding in a background isolate (`compute(_compressSync, ...)`), rejecting inputs `> 20 MB`.
-- Always re-encodes to JPEG so camera EXIF and GPS metadata are stripped, calls `img.bakeOrientation(decoded)` to bake upright rotation, and steps adaptively through `(520, 76)`, `(440, 68)`, `(360, 60)`, `(280, 52)`, `(220, 44)`, `(180, 38)`, and `(140, 32)` until `<= 74,000` raw bytes (`~98.7 KB` base64 + `23 B` data URI header, safely under Firestore's `110,000`-char `photoDataUrl` ceiling).
+- Runs pure-Dart `package:image` decoding/encoding in a background isolate (`compute(_compressSync, ...)`), always re-encoding to JPEG so EXIF/GPS metadata is stripped and calling `img.bakeOrientation(decoded)` to bake upright rotation:
+  - **`compressForAnalysis(rawBytes, maxRawBytes: 550000)`** (input cap `25 MB`): Steps through `(1024, 84)`, `(896, 78)`, `(768, 72)`, and `(640, 66)` to guarantee crisp `1024px` `<= 550 KB` analysis JPEGs even for large 3–12 MB phone gallery photos.
+  - **`compressToJpeg(rawBytes, maxRawBytes: 74000)`** (input cap `20 MB`): Steps through `(520, 76)`, `(440, 68)`, `(360, 60)`, `(280, 52)`, `(220, 44)`, `(180, 38)`, and `(140, 32)` so synced thumbnails remain `<= 74,000` raw bytes (`~98.7 KB` base64 + `23 B` data URI header, safely under Firestore's `110,000`-char `photoDataUrl` ceiling).
 
-### Encrypted Local Key Storage (`lib/services/local_key_storage.dart`)
+### Encrypted Local Key Storage & Key Verification (`lib/services/local_key_storage.dart`)
 
 - `LocalSecretStore` abstracts encrypted local persistence for optional user-owned Gemini Vision keys (`MemorySecretStore` for deterministic unit/widget tests; `SecureLocalSecretStore` in production using `flutter_secure_storage` under key `wong_nutrition_gemini_vision_key`):
   - **Android**: Android Keystore
   - **iOS**: iOS Keychain configured with `IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device)` (excluded from iCloud backups)
   - **Web**: Web Crypto AES-GCM encrypted browser storage
-- `NutritionStore.initialize()` loads any saved local key via `photoAnalyzer.loadSavedGeminiKey()`; `ProfileScreen` persists or clears via `photoAnalyzer.saveUserGeminiApiKey()`; explicit `NutritionStore.signOut()` wipes both in-memory and device-stored copies via `photoAnalyzer.clearSavedGeminiKey()`.
+- `NutritionStore.initialize()` loads any saved local key via `photoAnalyzer.loadSavedGeminiKey()`; `ProfileScreen` persists or clears via `photoAnalyzer.saveUserGeminiApiKey()` and offers a 1-tap **Test Gemini Key** action (`MealPhotoAnalyzerService.testGeminiApiKey()`) that verifies connectivity across `geminiModelChain` and reports real HTTP/network diagnostics immediately; explicit `NutritionStore.signOut()` wipes both in-memory and device-stored copies via `photoAnalyzer.clearSavedGeminiKey()`.
 
 ### 3-Tier Automatic Meal Photo Analyzer (`lib/services/meal_photo_analyzer.dart`)
 
-1. **Tier 1A — Hosted Cloud Vision (`POST /api/food/analyze-photo`)**: When `base64Image.length <= 1,950,000`, posts image bytes, normalized MIME type, `mealType`, and single-line filename `hint` (with Firebase `Authorization: Bearer <idToken>` when signed in; 18 s timeout). Returns structured dish name, serving label, confidence (`high`/`medium`/`low`), total macros, notes, and up to 10 itemized `AnalyzedMealComponent` entries, automatically enriched with matching HPB SG FoodID alternatives.
-2. **Tier 1B — Optional Encrypted Local Gemini Vision Key**: If the hosted endpoint is unconfigured/unavailable and the user saved an optional Gemini API key in **Profile** (`SecureLocalSecretStore`), calls `generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent` with the key in the `x-goog-api-key` header (20 s timeout). Never uploaded to Firestore.
-3. **Tier 2 — Offline On-Device Visual + HPB SG FoodID Matcher (`analyzeLocally`)**: Downsamples captured bytes to a `48×48` RGBA frame via `ui.instantiateImageCodec` to compute `VisualPlateSignature` ratios (`greenRatio`, `warmAmberRatio`, `redSpiceRatio`, `brightStarchRatio`, `darkRoastRatio`, `avgBrightness`), then ranks all 55 built-in HPB SG FoodID dishes using filename cues, meal-time priors, and color ratios to return the top match and 6 one-tap alternatives with zero network dependency.
+1. **Tier 1A — Hosted Cloud Vision (`POST /api/food/analyze-photo`)**: When `base64Image.length <= 1,950,000`, posts image bytes, normalized MIME type, `mealType`, and single-line filename `hint` (with Firebase `Authorization: Bearer <idToken>` when signed in; 18 s client / 22 s upstream timeout). Uses a dish-first registered-dietitian prompt (identifying the actual cuisine—Japanese, Western, Chinese, Korean, desserts, drinks, fruit, or Singapore hawker food—without forcing hawker names unless genuinely shown) and skips `part.thought === true` reasoning blocks before parsing JSON.
+2. **Tier 1B — Optional Encrypted Local Gemini Vision Key**: If the hosted endpoint is unconfigured/unavailable and a local Gemini key is saved (`SecureLocalSecretStore`), calls `generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` via the `x-goog-api-key` header (25 s timeout) with:
+   - **OpenAPI `responseSchema`** (`_mealResponseSchema`) enforcing `dishName`, `servingLabel`, `confidence`, `calories`, `proteinG`, `carbsG`, `fatG`, and `items[]`.
+   - **Dish-first nutritionist prompt** requiring itemized breakdowns whose sum matches total macros.
+   - **Thinking-part filtering**: Skips Gemini 2.5 reasoning parts where `part['thought'] == true` so structured JSON in subsequent parts parses reliably.
+   - **Multi-model fallback chain (`geminiModelChain`)**: Automatically falls back across `gemini-2.5-flash` → `gemini-3.5-flash-lite` → `gemini-2.5-flash-lite` on `404`/`429`/`503` while failing fast on auth errors (`400`/`401`/`403`).
+3. **Tier 2 — Offline Visual + HPB SG FoodID Matcher & Transparent Diagnostics**: Downsamples captured bytes to a `48×48` RGBA frame via `ui.instantiateImageCodec` to compute `VisualPlateSignature` ratios and ranks all 55 built-in HPB SG FoodID dishes. `MealPhotoSheet` transparently badges the exact engine/model (`Gemini Vision · <modelUsed> · <CONFIDENCE>` vs. offline heuristic) and surfaces real `diagnosticMessage` errors (e.g., invalid key HTTP 400) rather than failing silently.
 
 ## 8. Hosted MCP JSON-RPC 2.0 & AI REST Server (`server.js`)
 

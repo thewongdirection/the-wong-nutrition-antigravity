@@ -286,23 +286,31 @@
       });
     };
 
-    // Standalone adaptive JPEG thumbnail compressor for Web Gallery uploads.
-    window.__wongCompressImageToJpeg = function(base64Input, mimeType, maxBase64Chars) {
+    // Standalone adaptive JPEG compressor for Web Gallery thumbnails (<=74KB) & AI Vision analysis (1024px <=550KB).
+    window.__wongCompressImageToJpeg = function(base64Input, mimeType, maxBase64Chars, startMaxDim) {
       return new Promise(function(resolve) {
         try {
           var safeMime = (mimeType === 'image/png' || mimeType === 'image/webp') ? mimeType : 'image/jpeg';
           var cap = Number(maxBase64Chars) > 10000 ? Number(maxBase64Chars) : 96000;
+          var hiRes = Number(startMaxDim) >= 768;
           var img = new Image();
           img.onload = function() {
-            var steps = [
-              [520, 0.76],
-              [440, 0.68],
-              [360, 0.60],
-              [280, 0.52],
-              [220, 0.44],
-              [180, 0.38],
-              [140, 0.32]
-            ];
+            var steps = hiRes
+              ? [
+                  [1024, 0.84],
+                  [896, 0.78],
+                  [768, 0.72],
+                  [640, 0.66]
+                ]
+              : [
+                  [520, 0.76],
+                  [440, 0.68],
+                  [360, 0.60],
+                  [280, 0.52],
+                  [220, 0.44],
+                  [180, 0.38],
+                  [140, 0.32]
+                ];
             var lastB64 = '';
             var srcW = img.naturalWidth || 640;
             var srcH = img.naturalHeight || 480;

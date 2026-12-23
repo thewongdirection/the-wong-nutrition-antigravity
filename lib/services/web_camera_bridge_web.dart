@@ -12,6 +12,7 @@ external JSPromise<JSString?> _jsCompressImageToJpeg(
   JSString base64Input,
   JSString mimeType,
   JSNumber maxBase64Chars,
+  JSNumber startMaxDim,
 );
 
 /// Invokes the live dark-mode camera viewfinder defined in web/index.html.
@@ -38,11 +39,12 @@ Future<CapturedCameraPhoto?> captureLiveWebCameraPhoto() async {
   }
 }
 
-/// Compresses any gallery/camera image to an adaptive JPEG thumbnail via HTML5 Canvas.
+/// Compresses any gallery/camera image to an adaptive JPEG via HTML5 Canvas.
 Future<Uint8List?> compressWebImageToJpegThumbnail(
   Uint8List rawBytes, {
   String mimeType = 'image/jpeg',
   int maxRawBytes = 74000,
+  int startMaxDim = 520,
 }) async {
   try {
     final maxB64 = ((maxRawBytes * 4) / 3).floor();
@@ -50,6 +52,7 @@ Future<Uint8List?> compressWebImageToJpegThumbnail(
       base64Encode(rawBytes).toJS,
       mimeType.toJS,
       maxB64.toJS,
+      startMaxDim.toJS,
     ).toDart;
     if (result == null) return null;
     final b64 = result.toDart;
