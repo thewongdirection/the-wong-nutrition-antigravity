@@ -9,6 +9,8 @@ This document describes the application structure, multi-platform configuration 
 ├── lib/
 │   ├── main.dart                          # Entrypoint, TheWongNutritionApp, 4-tab AppShell & Quick Log FAB
 │   ├── theme/app_theme.dart               # Material 3 dark palette (AppColors) & AppTheme.dark()
+│   ├── theme/app_motion.dart              # Shared motion tokens (durations, curves, stagger) & reduce-motion helpers
+│   ├── theme/fluid_scale.dart             # FluidScale: sizes that grow continuously with window width (340–1120dp)
 │   ├── firebase/firebase_config.dart      # AppFirebaseConfig (web/android/ios) & FirestoreErrorInfo logging
 │   ├── models/nutrition_models.dart       # Enums, InputSanitizer, UserProfile, FoodItem, MealEntry, BodyMetric, MacroAlert, MacroTotals
 │   ├── data/sg_food_id_catalog.dart       # 55 built-in HPB SG FoodID items + CSV importer (parseSgFoodIdCsv)
@@ -26,6 +28,7 @@ This document describes the application structure, multi-platform configuration 
 │   │   └── profile_screen.dart            # Google account, fitness mode, daily/weekly goals, alerts, Claude/MCP token copy
 │   └── widgets/
 │       ├── adaptive_layout.dart           # WindowSizeClass, AdaptiveLayoutInfo (hinge/fold/tabletop), AdaptiveTwoPane
+│       ├── motion/                        # SharedAxisSwitcher (tab changes), StaggeredEntrance, AnimatedCount
 │       ├── macro_charts.dart              # CalorieRing, MacroProgressRow, CalorieBarChart, WeightSparklineChart
 │       ├── barcode_scanner_sheet.dart     # MobileScanner camera + manual EAN/UPC lookup + sample barcodes
 │       └── meal_photo_sheet.dart          # Direct rear camera capture + automatic AI vision breakdown & SG FoodID match

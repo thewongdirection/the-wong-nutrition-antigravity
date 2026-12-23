@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_motion.dart';
 import '../theme/app_theme.dart';
+import 'motion/animated_count.dart';
 
 class CalorieRing extends StatelessWidget {
   const CalorieRing({
@@ -31,9 +33,11 @@ class CalorieRing extends StatelessWidget {
     final badgeBg = exceeded ? AppColors.dangerSoft : AppColors.emeraldSoft;
 
     return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: ratio.clamp(0.0, 1.0)),
-      duration: const Duration(milliseconds: 520),
-      curve: Curves.easeOutCubic,
+      // `begin` applies to the first sweep only; later changes continue from
+      // wherever the ring currently is.
+      tween: Tween<double>(begin: 0, end: ratio.clamp(0.0, 1.0)),
+      duration: AppMotion.duration(context, AppMotion.long),
+      curve: AppMotion.decelerate,
       builder: (context, animatedValue, _) {
         return SizedBox(
           width: size,
@@ -47,8 +51,9 @@ class CalorieRing extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    fmt.format(consumed.round()),
+                  AnimatedCount(
+                    value: consumed,
+                    format: (shown) => fmt.format(shown.round()),
                     style: const TextStyle(
                       fontSize: 32,
                       fontWeight: FontWeight.w800,
