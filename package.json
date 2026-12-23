@@ -1,0 +1,15 @@
+{
+  "name": "the-wong-nutrition",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Wong Nutrition web companion & food database proxy",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.7.0"
+  }
+}

@@ -1,0 +1,427 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'models/nutrition_models.dart';
+import 'screens/insights_screen.dart';
+import 'screens/log_meal_screen.dart';
+import 'screens/profile_screen.dart';
+import 'screens/today_screen.dart';
+import 'services/nutrition_store.dart';
+import 'theme/app_theme.dart';
+import 'widgets/adaptive_layout.dart';
+import 'widgets/barcode_scanner_sheet.dart';
+import 'widgets/meal_photo_sheet.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final store = NutritionStore();
+  await store.initialize();
+  runApp(TheWongNutritionApp(store: store));
+}
+
+class TheWongNutritionApp extends StatelessWidget {
+  const TheWongNutritionApp({
+    super.key,
+    required this.store,
+    this.useGoogleFonts = true,
+  });
+
+  final NutritionStore store;
+  final bool useGoogleFonts;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'The Wong Nutrition',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.dark(useGoogleFonts: useGoogleFonts),
+      themeMode: ThemeMode.dark,
+      home: AppShell(store: store),
+    );
+  }
+}
+
+class AppShell extends StatefulWidget {
+  const AppShell({super.key, required this.store});
+  final NutritionStore store;
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  int _tabIndex = 0;
+  late MealType _activeMealType;
+
+  @override
+  void initState() {
+    super.initState();
+    _activeMealType = _mealForCurrentTime();
+  }
+
+  MealType _mealForCurrentTime() {
+    final h = DateTime.now().hour;
+    if (h < 11) return MealType.breakfast;
+    if (h < 15) return MealType.lunch;
+    if (h < 21) return MealType.dinner;
+    return MealType.snack;
+  }
+
+  void _openLogForMeal(MealType type) {
+    setState(() {
+      _activeMealType = type;
+      _tabIndex = 1;
+    });
+  }
+
+  Future<void> _openBarcodeSheet(MealType type) async {
+    final result =
+        await showModalBottomSheet<({List<MacroAlert> alerts, MealType mealType})>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      backgroundColor: AppColors.surface,
+      builder: (_) => BarcodeScannerSheet(
+        store: widget.store,
+        initialMealType: type,
+      ),
+    );
+    if (!mounted || result == null) return;
+    _notifyAlerts(
+      result.alerts,
+      fallback: 'Logged scanned item to ${result.mealType.label}.',
+    );
+  }
+
+  Future<void> _openPhotoSheet(MealType type) async {
+    final result =
+        await showModalBottomSheet<({List<MacroAlert> alerts, MealType mealType})>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      backgroundColor: AppColors.surface,
+      builder: (_) => MealPhotoSheet(
+        store: widget.store,
+        initialMealType: type,
+      ),
+    );
+    if (!mounted || result == null) return;
+    _notifyAlerts(
+      result.alerts,
+      fallback: 'Logged meal photo to ${result.mealType.label}.',
+    );
+  }
+
+  void _notifyAlerts(List<MacroAlert> alerts, {required String fallback}) {
+    final exceeded = alerts.where((a) => a.severity == 'exceeded').toList();
+    final msg = exceeded.isNotEmpty
+        ? exceeded.first.message
+        : (alerts.isNotEmpty ? alerts.first.message : fallback);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          msg,
+          style: TextStyle(
+            color: exceeded.isNotEmpty
+                ? AppColors.onDangerContainer
+                : AppColors.textPrimary,
+          ),
+        ),
+        backgroundColor: exceeded.isNotEmpty ? AppColors.dangerContainer : null,
+      ),
+    );
+  }
+
+  void _openQuickAddMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      backgroundColor: AppColors.surface,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Quick Log',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const Icon(Icons.qr_code_scanner_rounded, color: AppColors.emerald),
+                title: const Text('Scan Barcode'),
+                subtitle: const Text('Lookup Singapore & global packaged products'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openBarcodeSheet(_activeMealType);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined, color: AppColors.proteinBlue),
+                title: const Text('Log Meal by Photo'),
+                subtitle: const Text('Snap or upload a meal photo with SG FoodID match'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openPhotoSheet(_activeMealType);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.search_rounded, color: AppColors.carbsAmber),
+                title: const Text('Search SG FoodID & Global Foods'),
+                subtitle: const Text('Hawker dishes, kopitiam drinks & saved foods'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openLogForMeal(_activeMealType);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.water_drop_rounded, color: AppColors.proteinBlue),
+                title: const Text('Add 250 ml Water'),
+                onTap: () async {
+                  Navigator.of(ctx).pop();
+                  final ok = await widget.store.addWater(250);
+                  if (!mounted || !ok) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Added 250 ml water.')),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _todayIcon({required bool selected, required int alertCount}) {
+    return Badge(
+      isLabelVisible: alertCount > 0,
+      label: Text('$alertCount'),
+      backgroundColor: AppColors.dangerContainer,
+      textColor: AppColors.onDangerContainer,
+      child: Icon(
+        selected ? Icons.calendar_today_rounded : Icons.calendar_today_outlined,
+        color: selected ? AppColors.emerald : null,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = AdaptiveLayoutInfo.of(context);
+
+    return AnimatedBuilder(
+      animation: widget.store,
+      builder: (context, _) {
+        final screens = [
+          TodayScreen(
+            store: widget.store,
+            onOpenLog: _openLogForMeal,
+            onOpenBarcode: _openBarcodeSheet,
+            onOpenPhoto: _openPhotoSheet,
+          ),
+          LogMealScreen(
+            store: widget.store,
+            initialMealType: _activeMealType,
+            onOpenBarcode: _openBarcodeSheet,
+            onOpenPhoto: _openPhotoSheet,
+            onDone: () => setState(() => _tabIndex = 0),
+          ),
+          InsightsScreen(store: widget.store),
+          ProfileScreen(store: widget.store),
+        ];
+
+        final alertBadgeCount = widget.store.activeAlerts.length;
+        final activeScreen = AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          child: KeyedSubtree(
+            key: ValueKey(_tabIndex),
+            child: screens[_tabIndex],
+          ),
+        );
+
+        // Medium (unfolded foldable / landscape phone) & Expanded (tablet / desktop):
+        // Material 3 NavigationRail on left + spacious adaptive content canvas.
+        if (layout.useNavigationRail) {
+          return Material(
+            color: AppColors.background,
+            child: Row(
+              children: [
+                Container(
+                  decoration: const BoxDecoration(
+                    color: AppColors.surface,
+                    border: Border(right: BorderSide(color: AppColors.border)),
+                  ),
+                  child: SafeArea(
+                    right: false,
+                    child: LayoutBuilder(
+                      builder: (context, railConstraints) {
+                        return SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: railConstraints.maxHeight,
+                            ),
+                            child: IntrinsicHeight(
+                              child: NavigationRail(
+                                backgroundColor: Colors.transparent,
+                                indicatorColor: AppColors.emeraldSoft,
+                                extended: layout.useExtendedRail,
+                                labelType: layout.useExtendedRail
+                                    ? NavigationRailLabelType.none
+                                    : NavigationRailLabelType.all,
+                                selectedIndex: _tabIndex,
+                                onDestinationSelected: (idx) =>
+                                    setState(() => _tabIndex = idx),
+                                leading: Padding(
+                                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+                                  child: layout.useExtendedRail
+                                      ? FilledButton.icon(
+                                          onPressed: _openQuickAddMenu,
+                                          icon: const Icon(Icons.add_rounded),
+                                          label: const Text('Quick Log'),
+                                        )
+                                      : FloatingActionButton(
+                                          elevation: 0,
+                                          tooltip: 'Quick log food, barcode, or photo',
+                                          backgroundColor: AppColors.emerald,
+                                          foregroundColor: const Color(0xFF052E1E),
+                                          onPressed: _openQuickAddMenu,
+                                          child: const Icon(Icons.add_rounded, size: 26),
+                                        ),
+                                ),
+                                destinations: [
+                                  NavigationRailDestination(
+                                    icon: _todayIcon(
+                                      selected: false,
+                                      alertCount: alertBadgeCount,
+                                    ),
+                                    selectedIcon: _todayIcon(
+                                      selected: true,
+                                      alertCount: alertBadgeCount,
+                                    ),
+                                    label: const Text('Today'),
+                                  ),
+                                  const NavigationRailDestination(
+                                    icon: Icon(Icons.restaurant_menu_outlined),
+                                    selectedIcon: Icon(
+                                      Icons.restaurant_menu_rounded,
+                                      color: AppColors.emerald,
+                                    ),
+                                    label: Text('Log'),
+                                  ),
+                                  const NavigationRailDestination(
+                                    icon: Icon(Icons.bar_chart_outlined),
+                                    selectedIcon: Icon(
+                                      Icons.bar_chart_rounded,
+                                      color: AppColors.emerald,
+                                    ),
+                                    label: Text('Insights'),
+                                  ),
+                                  const NavigationRailDestination(
+                                    icon: Icon(Icons.person_outline_rounded),
+                                    selectedIcon: Icon(
+                                      Icons.person_rounded,
+                                      color: AppColors.emerald,
+                                    ),
+                                    label: Text('Profile'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Scaffold(
+                    backgroundColor: AppColors.background,
+                    body: SafeArea(
+                      left: false,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1120),
+                          child: activeScreen,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        // Compact (portrait phones & foldable cover display):
+        // Material 3 bottom NavigationBar + anchored FAB on Today & Insights.
+        final showFab = _tabIndex == 0 || _tabIndex == 2;
+        return Scaffold(
+          backgroundColor: AppColors.background,
+          body: SafeArea(child: activeScreen),
+          floatingActionButton: showFab
+              ? FloatingActionButton(
+                  tooltip: 'Quick log food, barcode, or photo',
+                  backgroundColor: AppColors.emerald,
+                  foregroundColor: const Color(0xFF052E1E),
+                  onPressed: _openQuickAddMenu,
+                  child: const Icon(Icons.add_rounded, size: 28),
+                )
+              : null,
+          bottomNavigationBar: Container(
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              border: Border(top: BorderSide(color: AppColors.border)),
+            ),
+            child: NavigationBar(
+              height: 68,
+              backgroundColor: Colors.transparent,
+              indicatorColor: AppColors.emeraldSoft,
+              selectedIndex: _tabIndex,
+              onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+              destinations: [
+                NavigationDestination(
+                  icon: _todayIcon(selected: false, alertCount: alertBadgeCount),
+                  selectedIcon: _todayIcon(selected: true, alertCount: alertBadgeCount),
+                  label: 'Today',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.restaurant_menu_outlined),
+                  selectedIcon: Icon(
+                    Icons.restaurant_menu_rounded,
+                    color: AppColors.emerald,
+                  ),
+                  label: 'Log',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.bar_chart_outlined),
+                  selectedIcon: Icon(
+                    Icons.bar_chart_rounded,
+                    color: AppColors.emerald,
+                  ),
+                  label: 'Insights',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.person_outline_rounded),
+                  selectedIcon: Icon(
+                    Icons.person_rounded,
+                    color: AppColors.emerald,
+                  ),
+                  label: 'Profile',
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

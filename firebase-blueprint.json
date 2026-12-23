@@ -1,0 +1,209 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile and Macro Targets",
+      "description": "Per-user nutrition targets (daily and weekly), fitness goal mode, Health Connect auto-adapt preference, and macro exceedance notification preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "fitnessGoalMode": { "type": "string", "enum": ["cut", "maintain", "lean_bulk", "recomp"] },
+        "targetWeightKg": { "type": "number", "minimum": 25, "maximum": 300 },
+        "dailyCalorieGoal": { "type": "number", "minimum": 800, "maximum": 10000 },
+        "dailyProteinGoal": { "type": "number", "minimum": 20, "maximum": 600 },
+        "dailyCarbsGoal": { "type": "number", "minimum": 0, "maximum": 1200 },
+        "dailyFatGoal": { "type": "number", "minimum": 10, "maximum": 400 },
+        "dailyWaterMlGoal": { "type": "number", "minimum": 500, "maximum": 10000 },
+        "dailyStepsGoal": { "type": "number", "minimum": 1000, "maximum": 100000 },
+        "weeklyCalorieGoal": { "type": "number", "minimum": 5600, "maximum": 70000 },
+        "weeklyProteinGoal": { "type": "number", "minimum": 140, "maximum": 4200 },
+        "weeklyCarbsGoal": { "type": "number", "minimum": 0, "maximum": 8400 },
+        "weeklyFatGoal": { "type": "number", "minimum": 70, "maximum": 2800 },
+        "alertOnCaloriesExceeded": { "type": "boolean" },
+        "alertOnProteinExceeded": { "type": "boolean" },
+        "alertOnCarbsExceeded": { "type": "boolean" },
+        "alertOnFatExceeded": { "type": "boolean" },
+        "alertOnWeeklyExceeded": { "type": "boolean" },
+        "warningThresholdPct": { "type": "number", "minimum": 70, "maximum": 100 },
+        "reminderEnabled": { "type": "boolean" },
+        "reminderHour": { "type": "number", "minimum": 0, "maximum": 23 },
+        "healthConnectAutoAdapt": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "ownerId",
+        "fitnessGoalMode",
+        "dailyCalorieGoal",
+        "dailyProteinGoal",
+        "dailyCarbsGoal",
+        "dailyFatGoal",
+        "weeklyCalorieGoal",
+        "weeklyProteinGoal",
+        "weeklyCarbsGoal",
+        "weeklyFatGoal",
+        "updatedAt"
+      ]
+    },
+    "MealEntry": {
+      "title": "Logged Meal Entry",
+      "description": "Individual food or beverage logged by search, SG FoodID, barcode scan, or meal photo.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "mealType": { "type": "string", "enum": ["breakfast", "lunch", "dinner", "snack"] },
+        "foodName": { "type": "string", "maxLength": 160 },
+        "brand": { "type": "string", "maxLength": 120 },
+        "source": { "type": "string", "enum": ["sg_food_id", "open_food_facts", "custom", "photo", "barcode"] },
+        "barcode": { "type": "string", "maxLength": 64 },
+        "servingLabel": { "type": "string", "maxLength": 80 },
+        "servings": { "type": "number", "minimum": 0.05, "maximum": 50 },
+        "calories": { "type": "number", "minimum": 0, "maximum": 15000 },
+        "proteinG": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "carbsG": { "type": "number", "minimum": 0, "maximum": 2000 },
+        "fatG": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "fiberG": { "type": "number", "minimum": 0, "maximum": 300 },
+        "sugarG": { "type": "number", "minimum": 0, "maximum": 500 },
+        "sodiumMg": { "type": "number", "minimum": 0, "maximum": 30000 },
+        "photoDataUrl": { "type": "string", "maxLength": 120000 },
+        "loggedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "ownerId",
+        "dateKey",
+        "mealType",
+        "foodName",
+        "source",
+        "servingLabel",
+        "servings",
+        "calories",
+        "proteinG",
+        "carbsG",
+        "fatG",
+        "loggedAt"
+      ]
+    },
+    "HydrationLog": {
+      "title": "Daily Hydration Log",
+      "description": "Total water intake in milliliters for a given date.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "waterMl": { "type": "number", "minimum": 0, "maximum": 20000 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "dateKey", "waterMl", "updatedAt"]
+    },
+    "BodyMetric": {
+      "title": "Body Composition and Activity Snapshot",
+      "description": "Weight, body fat, lean body mass, BMI, BMR, active calories, and steps synced from Google Health Connect or manual entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "weightKg": { "type": "number", "minimum": 25, "maximum": 300 },
+        "bodyFatPct": { "type": "number", "minimum": 0, "maximum": 75 },
+        "leanBodyMassKg": { "type": "number", "minimum": 0, "maximum": 200 },
+        "bmi": { "type": "number", "minimum": 0, "maximum": 80 },
+        "bmrKcal": { "type": "number", "minimum": 0, "maximum": 6000 },
+        "heightCm": { "type": "number", "minimum": 0, "maximum": 260 },
+        "activeCaloriesKcal": { "type": "number", "minimum": 0, "maximum": 10000 },
+        "steps": { "type": "number", "minimum": 0, "maximum": 150000 },
+        "source": { "type": "string", "enum": ["health_connect", "manual"] },
+        "recordedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "dateKey", "weightKg", "source", "recordedAt"]
+    },
+    "CustomFood": {
+      "title": "Saved or Scanned Food Item",
+      "description": "User custom food, cached barcode scan product, or imported SG FoodID item synced across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "brand": { "type": "string", "maxLength": 120 },
+        "barcode": { "type": "string", "maxLength": 64 },
+        "source": { "type": "string", "enum": ["sg_food_id", "open_food_facts", "custom"] },
+        "category": { "type": "string", "maxLength": 80 },
+        "servingLabel": { "type": "string", "maxLength": 80 },
+        "servingGrams": { "type": "number", "minimum": 0, "maximum": 5000 },
+        "calories": { "type": "number", "minimum": 0, "maximum": 10000 },
+        "proteinG": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "carbsG": { "type": "number", "minimum": 0, "maximum": 2000 },
+        "fatG": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "fiberG": { "type": "number", "minimum": 0, "maximum": 300 },
+        "sugarG": { "type": "number", "minimum": 0, "maximum": 500 },
+        "sodiumMg": { "type": "number", "minimum": 0, "maximum": 30000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "source",
+        "servingLabel",
+        "calories",
+        "proteinG",
+        "carbsG",
+        "fatG",
+        "createdAt"
+      ]
+    },
+    "MacroAlert": {
+      "title": "Macro Exceedance Alert or Reminder",
+      "description": "Notification record generated when daily or weekly calorie/macro limits are approached or exceeded.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "scope": { "type": "string", "enum": ["daily", "weekly", "reminder"] },
+        "nutrient": { "type": "string", "enum": ["calories", "protein", "carbs", "fat", "water"] },
+        "severity": { "type": "string", "enum": ["warning", "exceeded", "reminder"] },
+        "message": { "type": "string", "maxLength": 240 },
+        "currentValue": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "targetValue": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "dismissed": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "ownerId",
+        "dateKey",
+        "scope",
+        "nutrient",
+        "severity",
+        "message",
+        "currentValue",
+        "targetValue",
+        "dismissed",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/userProfiles/{uid}": {
+      "schema": "UserProfile",
+      "description": "Per-user daily/weekly macro targets, fitness goal mode, and alert preferences."
+    },
+    "/mealEntries/{entryId}": {
+      "schema": "MealEntry",
+      "description": "User meal logs across days with optional meal photo preview and barcode metadata."
+    },
+    "/hydrationLogs/{logId}": {
+      "schema": "HydrationLog",
+      "description": "Daily water intake records per user."
+    },
+    "/bodyMetrics/{metricId}": {
+      "schema": "BodyMetric",
+      "description": "Weight, body composition, and activity snapshots synced from Google Health Connect."
+    },
+    "/customFoods/{foodId}": {
+      "schema": "CustomFood",
+      "description": "User-saved foods, scanned barcode cache, and imported SG FoodID items."
+    },
+    "/macroAlerts/{alertId}": {
+      "schema": "MacroAlert",
+      "description": "Daily and weekly macro exceedance notifications and reminders."
+    }
+  }
+}

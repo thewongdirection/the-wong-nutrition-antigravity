@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CLIENT_ID</key>
+	<string>213156694721-cqbd637itv7hk3ksnffig6ucgd8ibnkc.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.213156694721-cqbd637itv7hk3ksnffig6ucgd8ibnkc</string>
+	<key>API_KEY</key>
+	<string>AIzaSyDDFsOGvpC-iLITdEI3cwLW8EHRy5pINqs</string>
+	<key>GCM_SENDER_ID</key>
+	<string>213156694721</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>com.thewongnutrition.theWongNutrition</string>
+	<key>PROJECT_ID</key>
+	<string>universal-sunspot-1m2sj</string>
+	<key>STORAGE_BUCKET</key>
+	<string>universal-sunspot-1m2sj.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false></false>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false></false>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true></true>
+	<key>IS_GCM_ENABLED</key>
+	<true></true>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true></true>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:213156694721:ios:e325de56913f1e707f6240</string>
+</dict>
+</plist>

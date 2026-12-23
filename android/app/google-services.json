@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "213156694721",
+    "project_id": "universal-sunspot-1m2sj",
+    "storage_bucket": "universal-sunspot-1m2sj.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:213156694721:android:703a451d6e5d9b037f6240",
+        "android_client_info": {
+          "package_name": "com.thewongnutrition.the_wong_nutrition"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "213156694721-kk4vhj5fsi13vubmuj3gaorudcj8fco1.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDxpwKYgY0rTBv4Plqt75R0Y5l_1YCKoXg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "213156694721-kk4vhj5fsi13vubmuj3gaorudcj8fco1.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

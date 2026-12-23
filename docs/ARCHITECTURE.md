@@ -1,0 +1,220 @@
+# Architecture — The Wong Nutrition
+
+This document describes the application structure, multi-platform configuration (Android API 36, iOS 17/18, and Web), Cloud Firestore schema, Google Health Connect adaptive goal pipeline, unified food search & proxy architecture, and the hosted MCP JSON-RPC 2.0 server.
+
+## 1. Repository & Application Structure
+
+```text
+.
+├── lib/
+│   ├── main.dart                          # Entrypoint, TheWongNutritionApp, 4-tab AppShell & Quick Log FAB
+│   ├── theme/app_theme.dart               # Material 3 dark palette (AppColors) & AppTheme.dark()
+│   ├── firebase/firebase_config.dart      # AppFirebaseConfig (web/android/ios) & FirestoreErrorInfo logging
+│   ├── models/nutrition_models.dart       # Enums, InputSanitizer, UserProfile, FoodItem, MealEntry, BodyMetric, MacroAlert, MacroTotals
+│   ├── data/sg_food_id_catalog.dart       # 55 built-in HPB SG FoodID items + CSV importer (parseSgFoodIdCsv)
+│   ├── services/
+│   │   ├── nutrition_store.dart           # ChangeNotifier state store & real-time Firestore sync (6 listeners)
+│   │   ├── food_database_service.dart     # Local search, Open Food Facts search/barcode lookup & parser
+│   │   ├── health_connect_service.dart    # Android Health Connect read sync & FitnessGoalCalculator
+│   │   └── notification_service.dart      # MacroAlertEvaluator & flutter_local_notifications dispatcher
+│   ├── screens/
+│   │   ├── today_screen.dart              # Daily/Weekly intake ring, alerts, water, body strip, meal groups
+│   │   ├── log_meal_screen.dart           # Unified search, source filter, portion sheet, custom food & CSV import
+│   │   ├── insights_screen.dart           # 7D/30D calorie bar chart, KPIs, weekly budget, Health Connect & weight chart
+│   │   └── profile_screen.dart            # Google account, fitness mode, daily/weekly goals, alerts, Claude/MCP token copy
+│   └── widgets/
+│       ├── adaptive_layout.dart           # WindowSizeClass, AdaptiveLayoutInfo (hinge/fold/tabletop), AdaptiveTwoPane
+│       ├── macro_charts.dart              # CalorieRing, MacroProgressRow, CalorieBarChart, WeightSparklineChart
+│       ├── barcode_scanner_sheet.dart     # MobileScanner camera + manual EAN/UPC lookup + sample barcodes
+│       └── meal_photo_sheet.dart          # ImagePicker capture/upload + 1-tap HPB SG FoodID match
+├── server.js                              # Node.js static web host, Open Food Facts CORS proxy, MCP & AI REST API
+├── firestore.rules                        # Owner-scoped Cloud Firestore security & strict schema validation rules
+├── firebase-blueprint.json                # Declarative entity schema for all 6 Firestore collections
+├── firebase-applet-config.json            # Firebase projectId & firestoreDatabaseId config loaded by server.js
+├── android/                               # Android API 26–36 (compileSdk/targetSdk 36, FlutterFragmentActivity, least-privilege manifest)
+├── ios/                                   # iOS 17 & 18 (IPHONEOS_DEPLOYMENT_TARGET 17.0, Info.plist privacy keys, GoogleService-Info.plist)
+├── web/                                   # Web shell (index.html with 127.0.0.1 -> localhost normalization, manifest.json)
+└── test/                                  # Flutter unit/widget tests & Node.js server security tests
+```
+
+### Multi-Platform Firebase & OS Configuration
+
+- **Firebase Selection (`lib/firebase/firebase_config.dart`)**: `AppFirebaseConfig.currentPlatform` selects `AppFirebaseConfig.web`, `AppFirebaseConfig.android`, or `AppFirebaseConfig.ios` (`iosBundleId: 'com.thewongnutrition.theWongNutrition'`), all targeting project `universal-sunspot-1m2sj` and named Firestore database `the-wong-nutrition-db`.
+- **Android (`android/app/build.gradle.kts`, `AndroidManifest.xml`)**: Targets Android API 36 (`compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`, Java 17, Android 15/16+ compatible) with `android:allowBackup="false"`, `android:usesCleartextTraffic="false"`, `android:resizeableActivity="true"`, full `configChanges` for seamless fold/unfold & rotation, and `MainActivity : FlutterFragmentActivity()`.
+- **iOS (`ios/Runner.xcodeproj/project.pbxproj`, `ios/Runner/Info.plist`, `ios/Runner/GoogleService-Info.plist`)**: Targets iOS 17 & 18 (`IPHONEOS_DEPLOYMENT_TARGET = 17.0`, `PRODUCT_BUNDLE_IDENTIFIER = com.thewongnutrition.theWongNutrition`) with `UIApplicationSceneManifest` (`SceneDelegate`), `GoogleService-Info.plist`, and required privacy usage strings (`NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`, `NSHealthShareUsageDescription`).
+
+### Client State & Real-Time Sync
+
+`NutritionStore` (`lib/services/nutrition_store.dart`) is a `ChangeNotifier` injected from `main.dart` into `AppShell` and all four screens.
+
+- Subscribes to `FirebaseAuth.instance.authStateChanges()`. When a user signs in, `_attachFirestoreListeners` opens 6 owner-scoped `.snapshots()` streams and clears local state on sign-out.
+- Supports offline/in-memory execution in tests via `NutritionStore(enableFirebase: false)`.
+- Any write action (`logFood`, `addWater`, `saveProfile`, `saveBodyMetric`, `syncHealthConnect`, `saveCustomFood`) invokes `_ensureAuthenticatedForWrite()` when Firebase is enabled, prompting Google Sign-In if signed out.
+
+## 2. Adaptive Layout, Orientation & Foldable Architecture
+
+The app implements Material Design 3 canonical adaptive layouts for `20:9` phones, `3:4` tablets, landscape orientations, expanded desktops, and dual-screen/soft-fold foldables (see [docs/STORYBOARD.md](STORYBOARD.md) for visual mockups and full breakpoint table).
+
+### Breakpoints, Hinge Geometry & `AdaptiveTwoPane` (`lib/widgets/adaptive_layout.dart`)
+
+- **`WindowSizeClass`**:
+  - `compact`: width `< 600dp` (portrait phones and foldable cover screens)
+  - `medium`: `600dp <= width < 840dp` (landscape phones, unfolded foldables, `3:4` portrait tablets)
+  - `expanded`: width `>= 840dp` (large unfolded foldables, landscape tablets, desktops)
+- **`AdaptiveLayoutInfo.of(context)`**:
+  - Inspects `MediaQuery.of(context).displayFeatures` for `DisplayFeatureType.hinge` and `DisplayFeatureType.fold`:
+    - **Vertical hinge / fold** (`b.height > b.width && b.left > 0 && b.right < size.width`) is captured as `hingeBounds`.
+    - **Tabletop posture** (`b.width > b.height && state == DisplayFeatureState.postureHalfOpened`) sets `isTabletopPosture = true`.
+  - **Navigation & Content Width**: `useNavigationRail` activates at `medium` (`>= 600dp`); `useExtendedRail` activates only when `size.width >= 1040 && hingeBounds == null` (`railWidth` is `0dp` on compact, `81dp` collapsed, `256dp` extended; `contentWidth = max(0, width - railWidth)`).
+  - **Two-Pane Threshold**: `useTwoPane` is enabled when `(hingeBounds != null && size.width >= 640) || contentWidth >= 640`, preventing cramped two-pane layouts on `660×360` medium landscape phones (`contentWidth = 579dp`).
+  - **Crease & Physical Hinge Buffer (`paneGap`)**: When `hingeBounds != null`, reserves `max(hingeBounds.width, 24.0).clamp(24.0, 48.0)` so both wide physical hinges (e.g., `28dp`) and zero-width soft folds (Galaxy Z Fold / Pixel Fold) always receive at least a `24dp` crease buffer. Without a vertical hinge, `paneGap` is `20dp` (`expanded`) or `16dp` (`medium`).
+- **`AdaptiveTwoPane`**:
+  - When `!info.useTwoPane`, stacks `primary` and `secondary` vertically (centered in a `640dp` max-width column when `useNavigationRail` is active).
+  - When `info.useTwoPane` and a vertical `hingeBounds` sits inside the `1120dp` content canvas with at least `200dp` available on each side, computes exact `leftWidth` and `rightWidth` around `hinge.center.dx` so neither pane crosses the physical fold. Otherwise falls back to a proportional `Row` using `primaryFlex` / `secondaryFlex`.
+  - Used across all four screens: `TodayScreen` (`11:10`), `LogMealScreen` (`5:6`, `fillHeight: true` with independent scrollable panes), `InsightsScreen` (`1:1`), and `ProfileScreen` (`1:1`).
+
+### Adaptive Navigation Shell & Modal Ergonomics (`lib/main.dart`)
+
+- **Compact (`< 600dp`)**: Bottom M3 `NavigationBar` (`68dp`) with a `FloatingActionButton` on **Today** and **Insights**.
+- **Medium / Expanded (`>= 600dp`)**: Transitions seamlessly to a left `NavigationRail`:
+  - Wrapped in `LayoutBuilder` → `SingleChildScrollView` → `ConstrainedBox(minHeight)` → `IntrinsicHeight` so short `360dp` landscape viewports remain scrollable without vertical overflow.
+  - Collapsed rail renders a top `FloatingActionButton`; extended rail (`>= 1040dp`, no vertical hinge) renders a `FilledButton.icon` (`Quick Log`).
+  - **Content-Scoped `Scaffold`**: The `NavigationRail` sits beside an `Expanded(child: Scaffold(...))` hosting the `1120dp` centered canvas so `SnackBar` notifications stay scoped to the content pane and never cover rail destinations.
+- **Responsive Modal Bottom Sheets**: `BarcodeScannerSheet`, `MealPhotoSheet`, and the scrollable `Quick Log` menu set `isScrollControlled: true` and `constraints: BoxConstraints(maxWidth: 560)` so modals stay centered and ergonomic on tablets, desktops, and short landscape screens.
+
+### Android Multi-Window & Fold Continuity (`android/app/src/main/AndroidManifest.xml`)
+
+- Declares `android:resizeableActivity="true"` on both `<application>` and `.MainActivity`.
+- Handles `orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode` in `android:configChanges` so live fold/unfold transitions (e.g., `340×800` cover → `720×840` unfolded) and orientation rotations preserve active tab and UI state without restarting the Activity.
+
+## 3. Cloud Firestore Schema (6 Collections)
+
+All six collections are top-level, strictly private per-user documents validated by `firestore.rules` and defined in `firebase-blueprint.json`. Every collection binds document IDs to the authenticated caller's `uid` so cross-user document ID squatting is impossible.
+
+| Collection | Document ID Pattern (Rule Binding) | Immutable Fields (on update) | Purpose |
+| --- | --- | --- | --- |
+| `/userProfiles/{uid}` | `{uid}` (`isOwner(uid)`) | `ownerId` | Daily/weekly macro targets, fitness goal mode, Health Connect auto-adapt flag, and alert settings |
+| `/mealEntries/{entryId}` | `{uid}_meal_<microseconds>` (`hasCallerUidPrefix`) | `ownerId`, `loggedAt` | Logged foods/beverages with macros, source metadata, barcode, and optional compressed `photoDataUrl` |
+| `/hydrationLogs/{logId}` | `{uid}_{YYYY-MM-DD}` (exact `uid + '_' + dateKey`) | `ownerId`, `dateKey` | Daily water intake (`waterMl`, integer 0–20000) |
+| `/bodyMetrics/{metricId}` | `{uid}_hc_{YYYY-MM-DD}` or `{uid}_bm_<microseconds>` (`hasCallerUidPrefix`) | `ownerId`, `dateKey` (`recordedAt` mutable on same-day upsert) | Weight, body fat %, lean mass, BMI, BMR, height, active calories, and integer steps |
+| `/customFoods/{foodId}` | `{uid}_bc_{barcode}` or `{uid}_food_<microseconds>` (`hasCallerUidPrefix`) | `ownerId` (`createdAt` mutable on barcode cache upsert) | User custom foods, cached scanned barcodes, and imported HPB SG FoodID CSV rows |
+| `/macroAlerts/{alertId}` | `{uid}_alert_{scope}_{nutrient}_{severity}_{periodKey}` (`hasCallerUidPrefix`) | `ownerId`, `dateKey`, `scope`, `nutrient`, `severity`, `createdAt` | Daily/weekly warning, exceeded, or reminder alert records (`dismissed` is mutable) |
+
+### Key Field Constraints (`firestore.rules`)
+
+- **Strict Integer & Timestamp Types**:
+  - `isIntRange(value, minVal, maxVal)` enforces `value is int` on integer targets/counters (`userProfiles` calorie/macro/water/step goals, `warningThresholdPct`, `reminderHour`; `hydrationLogs.waterMl`; `bodyMetrics.steps`).
+  - `isIsoTime(value)` enforces ISO-8601 format (`size` 19–64, matching `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}.*$`).
+  - `isDateKey(value)` enforces `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`.
+- **`userProfiles`**: `fitnessGoalMode` ∈ `['cut', 'maintain', 'lean_bulk', 'recomp']`; `targetWeightKg` 25–300; `dailyCalorieGoal` int 800–10000; `dailyProteinGoal` int 20–600; `dailyCarbsGoal` int 0–1200; `dailyFatGoal` int 10–400; `dailyWaterMlGoal` int 500–10000; `dailyStepsGoal` int 1000–100000; `weeklyCalorieGoal` int 5600–70000; `weeklyProteinGoal` int 140–4200; `weeklyCarbsGoal` int 0–8400; `weeklyFatGoal` int 70–2800; `warningThresholdPct` int 70–100; `reminderHour` int 0–23.
+- **`mealEntries`**: `mealType` ∈ `['breakfast', 'lunch', 'dinner', 'snack']`; `source` ∈ `['sg_food_id', 'open_food_facts', 'custom', 'photo', 'barcode']`; `servings` 0.05–50; `calories` 0–15000; `proteinG`/`fatG` 0–1000; `carbsG` 0–2000; `fiberG` 0–300; `sugarG` 0–500; `sodiumMg` 0–30000; `photoDataUrl` empty or `<= 110,000` chars matching `^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$`.
+- **`bodyMetrics`**: `weightKg` 25–300; `bodyFatPct` 0–75; `leanBodyMassKg` 0–200; `bmi` 0–80; `bmrKcal` 0–6000; `heightCm` 0–260; `activeCaloriesKcal` 0–10000; `steps` int 0–150000; `source` ∈ `['health_connect', 'manual']`.
+- **`customFoods`**: `source` ∈ `['sg_food_id', 'open_food_facts', 'custom']`; `servingGrams` 0–5000; `calories` 0–10000; macros match `mealEntries` bounds.
+- **`macroAlerts`**: `scope` ∈ `['daily', 'weekly', 'reminder']`; `nutrient` ∈ `['calories', 'protein', 'carbs', 'fat', 'water']`; `severity` ∈ `['warning', 'exceeded', 'reminder']`; `message` 1–240 chars; `currentValue`/`targetValue` 0–100000.
+
+## 4. Google Health Connect Data Flow & Adaptive Goal Calculation
+
+### Android Setup & Read Flow (`lib/services/health_connect_service.dart`)
+
+1. **Platform Guard**: `HealthConnectService.isNativeAndroid` restricts native Health Connect calls to Android (`!kIsWeb && defaultTargetPlatform == TargetPlatform.android`). On Web and iOS, users log body metrics via the Insights **+ Log** modal (`source: 'manual'`), which triggers the same adaptive calculator.
+2. **Android Host Hooks**:
+   - `MainActivity` extends `FlutterFragmentActivity`.
+   - `AndroidManifest.xml` declares `<queries><package android:name="com.google.android.apps.healthdata" /></queries>`, the Android 13- rationale filter (`androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`), and the Android 14+ `ViewPermissionUsageActivity` alias (`android.intent.action.VIEW_PERMISSION_USAGE`).
+3. **Least-Privilege Read-Only Permission Request**: `syncFromGoogleHealth()` calls `_health.configure()`, verifies `isHealthConnectAvailable()`, and requests `HealthDataAccess.READ` exclusively for the 8 types in `HealthConnectService.readTypes` (backed by 7 read-only permissions in `AndroidManifest.xml`):
+   - **30-day body composition window (latest sample taken)**: `WEIGHT`, `BODY_FAT_PERCENTAGE`, `LEAN_BODY_MASS`, `BODY_MASS_INDEX`, `BASAL_ENERGY_BURNED`, `HEIGHT`.
+   - **Start-of-day to now activity window (summed)**: `ACTIVE_ENERGY_BURNED`, plus `getTotalStepsInInterval` (`STEPS`).
+4. **Unit Normalization & Derived Fallbacks**:
+   - Fractional body fat (`0 < bodyFatPct <= 1.0`) is scaled `× 100`.
+   - Meter-based height (`0 < heightCm < 3.0`) is scaled `× 100`.
+   - Missing weight falls back to `lastKnownWeightKg` (and then `currentProfile.targetWeightKg` only if other recent health records exist).
+   - Missing `leanBodyMassKg` falls back to `effectiveWeight * (1 - bodyFatPct / 100)`.
+   - Missing `bmi` falls back to `effectiveWeight / (heightM ^ 2)`.
+5. **Persistence**: Saved as `bodyMetrics/{uid}_hc_{YYYY-MM-DD}` with `source: 'health_connect'`.
+
+### Adaptive Goal Calculation (`FitnessGoalCalculator.adaptProfileFromMetric`)
+
+When `profile.healthConnectAutoAdapt` is `true`, `NutritionStore.saveBodyMetric()` recalculates and persists `UserProfile` targets:
+
+| Metric | Formula & Clamping |
+| --- | --- |
+| **Lean Body Mass** | Synced `leanBodyMassKg` (> 20), else `weight * (1 - bodyFatPct / 100)` when `3 < bodyFatPct < 60`, else `weight * 0.80` |
+| **BMR** | Synced `bmrKcal` (> 800), else Katch-McArdle: `370 + (21.6 * leanMass)` |
+| **Active Calories** | Synced `activeCaloriesKcal` (> 50), else `steps * 0.045` (when `steps > 1000`), else `350` |
+| **Estimated TDEE** | `(bmr * 1.15) + activeKcal` |
+| **Daily Calories** | `clampInt(estimatedTdee + mode.calorieDelta, 1200, 5000)` |
+| **Daily Protein** | `proteinBaseKg = leanMass > 30 ? (leanMass * 0.65 + weight * 0.35) : weight`; `clampInt(proteinBaseKg * mode.proteinPerKg, 60, 320)` |
+| **Daily Fat** | `max((targetCalories * 0.26) / 9.0, weight * 0.7)`, clamped to `35–180 g` |
+| **Daily Carbs** | `clampInt((targetCalories - proteinG * 4 - fatG * 9) / 4.0, 40, 650)` |
+| **Daily Water** | `clampInt(weight * 35 + activeKcal * 0.6, 1800, 5000)` ml |
+| **Weekly Targets** | `weeklyCalorieGoal`, `weeklyProteinGoal`, `weeklyCarbsGoal`, `weeklyFatGoal` set to `7 ×` respective daily targets |
+
+**`FitnessGoalMode` Parameters (`lib/models/nutrition_models.dart`)**:
+
+| Mode (`id`) | Calorie Delta (kcal/day) | Protein Factor (`g/kg`) |
+| --- | --- | --- |
+| Fat Loss (`cut`) | `-350` | `2.2` |
+| Maintain (`maintain`) | `0` | `1.8` |
+| Body Recomp (`recomp`) | `-150` | `2.3` |
+| Lean Bulk (`lean_bulk`) | `+250` | `2.0` |
+
+## 5. Daily & Weekly Macro Alert Pipeline
+
+After every `NutritionStore.logFood()` call:
+
+1. Daily totals (`selectedDateKey`) and rolling Monday–Sunday weekly totals (`_weekStart` through `+6 days`) are aggregated via `MacroTotals.fromEntries()`.
+2. `MacroAlertEvaluator.evaluate()` checks calories, protein, carbs, and fat for `daily` (and `weekly` when `alertOnWeeklyExceeded` is enabled) against per-nutrient toggles (`alertOnCaloriesExceeded`, `alertOnProteinExceeded`, `alertOnCarbsExceeded`, `alertOnFatExceeded`).
+3. **Thresholds**:
+   - `ratio > 1.0` → `severity: 'exceeded'`
+   - `ratio >= warningThresholdPct / 100.0` (when `< 1.0`) → `severity: 'warning'` (suppressed if an `exceeded` alert already exists)
+4. **Deterministic Deduplication**: Alert IDs are `{ownerId}_alert_{scope}_{nutrient}_{severity}_{periodKey}`, where `periodKey` is `dateKey` for daily alerts and the Monday `weekStartKey` for weekly alerts—preventing duplicate alerts within the same day or Monday–Sunday week.
+5. **Delivery & Sync**: New alerts are dispatched via `NotificationService.showMacroAlert()` on Android channel `macro_alerts` (`Importance.high`, skipped on Web) and written to `macroAlerts/{alertId}`, surfacing as dismissible banners on `TodayScreen` and a count badge on the **Today** navigation tab.
+
+## 6. Unified Food Database Search & Proxy Architecture
+
+```text
+Flutter Client (FoodDatabaseService)
+ ├── Local Offline Search (instant, no network)
+ │    ├── User's synced customFoods (cached barcodes, custom foods, imported SG FoodID CSV)
+ │    └── Built-in SgFoodIdCatalog (55 Singapore dishes across 9 categories)
+ │
+ └── Live Packaged Food & Barcode Lookup (Open Food Facts)
+      ├── Android / iOS    ──► Direct HTTPS to world.openfoodfacts.org
+      └── Web Browser      ──► Same-origin Node.js proxy in server.js
+                                ├── GET /api/food/barcode/:barcode
+                                └── GET /api/food/search?q=<query>&sg=<0|1>
+```
+
+- **Local Search (`FoodDatabaseService.searchLocal`)**: Tokenized substring match across name, brand, barcode, and category, deduplicated by `name|barcode`.
+- **Live Search (`FoodDatabaseService.searchOpenFoodFacts`)**: Debounced 420 ms in `LogMealScreen` (for queries ≥ 2 chars). Queries Singapore-tagged products first (`countries_tags_en=singapore`); if fewer than 6 items return, merges global Open Food Facts results (deduplicated by barcode, capped at 20 items).
+- **Barcode Lookup (`FoodDatabaseService.lookupBarcode`)**:
+  1. Validates barcode via `InputSanitizer.sanitizeBarcode()` (`^[0-9A-Za-z-]{4,64}$`).
+  2. Checks user's synced `savedFoods` cache first (zero network call on hit).
+  3. Queries Open Food Facts v2 product API (direct on mobile; `/api/food/barcode/:barcode` on Web) with an 8 s client timeout (9 s upstream proxy timeout, 300 s public cache header on proxy).
+  4. `parseOpenFoodFactsProduct()` prefers `_serving` nutriments when `energy-kcal_serving` is present and falls back to `_100g` (converting kJ via `/ 4.184` and sodium g → mg via `× 1000`).
+  5. Logging a scanned item auto-caches it into `customFoods/{uid}_bc_{barcode}` (skipped if already cached).
+
+## 7. Hosted MCP JSON-RPC 2.0 & AI REST Server (`server.js`)
+
+`server.js` serves the Flutter Web SPA from `build/web/`, proxies Open Food Facts requests, and exposes rate-limited, authenticated AI endpoints backed by `firebase-admin` (`getAuth` + `getFirestore(app, cfg.firestoreDatabaseId)`).
+
+### Endpoints
+
+| Route | Allowed Methods | Auth | Description |
+| --- | --- | --- | --- |
+| `/healthz` | `GET` (or any) | Public | Liveness check (`{ "ok": true, "app": "The Wong Nutrition" }`) |
+| `/api/ai/manifest.json` | `GET`, `HEAD` | Public | Discovery manifest listing MCP endpoint, REST routes, auth scheme, and tool schemas |
+| `/api/ai/mcp` | `POST` | Bearer | MCP JSON-RPC 2.0 endpoint (max JSON body: 32 KB) |
+| `/api/ai/summary` | `GET` | Bearer | Equivalent to `get_nutrition_summary` (`?days=1..30`) |
+| `/api/ai/meals` | `GET` | Bearer | Equivalent to `list_meal_entries` (`?limit=1..50`) |
+| `/api/ai/body-metrics` | `GET` | Bearer | Equivalent to `get_body_composition` (`?limit=1..30`) |
+| `/api/ai/goals` | `GET` | Bearer | Equivalent to `get_macro_targets` |
+| `/api/food/barcode/:code` | `GET`, `HEAD` | Public | Proxies Open Food Facts v2 product lookup |
+| `/api/food/search` | `GET`, `HEAD` | Public | Proxies Open Food Facts search (`?q=...&sg=1`) |
+
+### MCP JSON-RPC 2.0 Protocol (`POST /api/ai/mcp`)
+
+- **`initialize`**: Returns `protocolVersion: "2025-03-26"`, `serverInfo: { name: "the-wong-nutrition", version: "1.0.0" }`, and `capabilities: { tools: {} }`.
+- **`tools/list`**: Returns `MCP_TOOLS` array.
+- **`tools/call`**: Executes `runMcpTool(uid, params.name, params.arguments)` and returns `{ content: [{ type: "text", text: "<pretty-printed JSON>" }] }`.
+- **Error Handling**: Parse/size errors return JSON-RPC code `-32700` (HTTP `400` or `413`); non-object payloads return `-32600` (HTTP `400`); unknown methods or tools return `-32601`.
+- **Sorting & Token Efficiency**: `fetchUserNutritionData()` reads bounded owner-scoped snapshots (`mealEntries` 200, `bodyMetrics` 60, `hydrationLogs` 30, `macroAlerts` 40), sorts newest-first, slices to the requested limit, and strips `photoDataUrl` into `hasPhoto: boolean` so base64 images never bloat LLM context windows.

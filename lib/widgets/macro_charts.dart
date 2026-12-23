@@ -1,0 +1,467 @@
+import 'dart:math' as math;
+
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/app_theme.dart';
+
+class CalorieRing extends StatelessWidget {
+  const CalorieRing({
+    super.key,
+    required this.consumed,
+    required this.goal,
+    required this.periodLabel,
+    this.size = 186,
+  });
+
+  final double consumed;
+  final int goal;
+  final String periodLabel;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final safeGoal = goal <= 0 ? 2000 : goal;
+    final ratio = (consumed / safeGoal).clamp(0.0, 1.35);
+    final exceeded = consumed > safeGoal;
+    final remaining = (safeGoal - consumed).round();
+    final fmt = NumberFormat('#,###');
+
+    final accentColor = exceeded ? AppColors.dangerRed : AppColors.emerald;
+    final badgeBg = exceeded ? AppColors.dangerSoft : AppColors.emeraldSoft;
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: ratio.clamp(0.0, 1.0)),
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.easeOutCubic,
+      builder: (context, animatedValue, _) {
+        return SizedBox(
+          width: size,
+          height: size,
+          child: CustomPaint(
+            painter: _CalorieRingPainter(
+              progress: animatedValue,
+              color: accentColor,
+            ),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    fmt.format(consumed.round()),
+                    style: const TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.8,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'of ${fmt.format(safeGoal)} kcal',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: badgeBg,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      exceeded
+                          ? '+${fmt.format(remaining.abs())} over · $periodLabel'
+                          : '${fmt.format(remaining)} left · $periodLabel',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: accentColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _CalorieRingPainter extends CustomPainter {
+  _CalorieRingPainter({required this.progress, required this.color});
+
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 12.0;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) - stroke) / 2;
+
+    final trackPaint = Paint()
+      ..color = AppColors.border
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round;
+
+    final arcPaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawCircle(center, radius, trackPaint);
+    if (progress > 0) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        -math.pi / 2,
+        2 * math.pi * progress,
+        false,
+        arcPaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CalorieRingPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
+}
+
+class MacroProgressRow extends StatelessWidget {
+  const MacroProgressRow({
+    super.key,
+    required this.label,
+    required this.consumed,
+    required this.goal,
+    required this.color,
+    this.unit = 'g',
+  });
+
+  final String label;
+  final double consumed;
+  final int goal;
+  final Color color;
+  final String unit;
+
+  @override
+  Widget build(BuildContext context) {
+    final safeGoal = goal <= 0 ? 1 : goal;
+    final exceeded = consumed > safeGoal;
+    final progress = (consumed / safeGoal).clamp(0.0, 1.0);
+    final barColor = exceeded ? AppColors.dangerRed : color;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      label,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (exceeded) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: AppColors.dangerSoft,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text(
+                        'OVER',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.dangerRed,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${consumed.round()} / $goal$unit',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: exceeded ? AppColors.dangerRed : AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: progress),
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+          builder: (context, animated, _) {
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                height: 7.5,
+                color: AppColors.border,
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: animated,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: barColor,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class CalorieBarChart extends StatelessWidget {
+  const CalorieBarChart({
+    super.key,
+    required this.points,
+    required this.goalCalories,
+  });
+
+  final List<({String dateKey, String label, double calories, double proteinG})> points;
+  final int goalCalories;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxVal = points.fold<double>(
+      goalCalories.toDouble() * 1.15,
+      (m, p) => math.max(m, p.calories * 1.1),
+    );
+    final goalRatio = (goalCalories / maxVal).clamp(0.0, 1.0);
+
+    return SizedBox(
+      height: 150,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final chartHeight = constraints.maxHeight - 24;
+          final goalTop = chartHeight * (1 - goalRatio);
+          return Stack(
+            children: [
+              Positioned(
+                top: goalTop,
+                left: 0,
+                right: 0,
+                child: CustomPaint(
+                  size: Size(constraints.maxWidth, 1),
+                  painter: _DashedLinePainter(color: AppColors.textMuted),
+                ),
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (int i = 0; i < points.length; i++)
+                    Expanded(
+                      child: Tooltip(
+                        message:
+                            '${points[i].dateKey}: ${points[i].calories.round()} kcal',
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 350),
+                              curve: Curves.easeOutCubic,
+                              width: points.length <= 7 ? 20 : 8,
+                              height: math.max(
+                                4,
+                                chartHeight * (points[i].calories / maxVal).clamp(0.0, 1.0),
+                              ),
+                              decoration: BoxDecoration(
+                                color: points[i].calories > goalCalories
+                                    ? AppColors.dangerRed
+                                    : AppColors.emerald,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              points.length <= 7 || i % 5 == 0 || i == points.length - 1
+                                  ? points[i].label
+                                  : '',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _DashedLinePainter extends CustomPainter {
+  _DashedLinePainter({required this.color});
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color.withValues(alpha: 0.6)
+      ..strokeWidth = 1;
+    double x = 0;
+    while (x < size.width) {
+      canvas.drawLine(Offset(x, 0), Offset(math.min(x + 5, size.width), 0), paint);
+      x += 9;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedLinePainter oldDelegate) => false;
+}
+
+class WeightSparklineChart extends StatelessWidget {
+  const WeightSparklineChart({super.key, required this.weights});
+
+  final List<({String label, double value})> weights;
+
+  @override
+  Widget build(BuildContext context) {
+    if (weights.isEmpty) {
+      return const SizedBox(
+        height: 86,
+        child: Center(
+          child: Text(
+            'Sync Health Connect / Apple Health or log weight to see trend',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        SizedBox(
+          height: 92,
+          child: CustomPaint(
+            size: const Size(double.infinity, 92),
+            painter: _SparklinePainter(weights.map((e) => e.value).toList()),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              weights.first.label,
+              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            ),
+            if (weights.length > 1)
+              Text(
+                weights.last.label,
+                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SparklinePainter extends CustomPainter {
+  _SparklinePainter(this.values);
+  final List<double> values;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.isEmpty) return;
+    final minV = values.reduce(math.min) - 0.5;
+    final maxV = values.reduce(math.max) + 0.5;
+    final span = math.max(0.5, maxV - minV);
+
+    final gridPaint = Paint()
+      ..color = AppColors.border
+      ..strokeWidth = 1;
+    for (int i = 1; i <= 3; i++) {
+      final y = size.height * (i / 4);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    final pts = <Offset>[];
+    for (int i = 0; i < values.length; i++) {
+      final x = values.length == 1
+          ? size.width / 2
+          : (i / (values.length - 1)) * (size.width - 16) + 8;
+      final norm = (values[i] - minV) / span;
+      final y = size.height - 14 - norm * (size.height - 28);
+      pts.add(Offset(x, y));
+    }
+
+    final linePath = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (int i = 1; i < pts.length; i++) {
+      final prev = pts[i - 1];
+      final curr = pts[i];
+      final ctrlX = (prev.dx + curr.dx) / 2;
+      linePath.cubicTo(ctrlX, prev.dy, ctrlX, curr.dy, curr.dx, curr.dy);
+    }
+
+    final fillPath = Path.from(linePath)
+      ..lineTo(pts.last.dx, size.height)
+      ..lineTo(pts.first.dx, size.height)
+      ..close();
+
+    final fillPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          AppColors.proteinBlue.withValues(alpha: 0.28),
+          AppColors.proteinBlue.withValues(alpha: 0.0),
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+
+    final strokePaint = Paint()
+      ..color = AppColors.proteinBlue
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawPath(fillPath, fillPaint);
+    canvas.drawPath(linePath, strokePaint);
+
+    final dotPaint = Paint()..color = AppColors.proteinBlue;
+    canvas.drawCircle(pts.last, 4.8, dotPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SparklinePainter oldDelegate) {
+    if (oldDelegate.values.length != values.length) return true;
+    for (int i = 0; i < values.length; i++) {
+      if (oldDelegate.values[i] != values[i]) return true;
+    }
+    return false;
+  }
+}
