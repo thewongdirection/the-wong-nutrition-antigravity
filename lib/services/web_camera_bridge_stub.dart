@@ -9,5 +9,6 @@ Future<Uint8List?> compressWebImageToJpegThumbnail(
   Uint8List rawBytes, {
   String mimeType = 'image/jpeg',
   int maxRawBytes = 74000,
+  int startMaxDim = 520,
 }) async =>
     null;

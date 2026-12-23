@@ -99,7 +99,7 @@ flutter build ios --release --no-codesign
 
 ## Testing & Analysis
 
-All **46 automated tests** (37 Flutter + 9 Node.js) pass with `0` analyzer issues (see [docs/TEST_REPORT.md](docs/TEST_REPORT.md)).
+All **47 automated tests** (38 Flutter + 9 Node.js) pass with `0` analyzer issues (see [docs/TEST_REPORT.md](docs/TEST_REPORT.md)).
 
 Run static analysis and all Flutter unit/widget/adaptive/vision tests:
 
@@ -115,7 +115,7 @@ Test suites under `test/`:
 - `test/sg_food_id_and_food_db_test.dart` (6 tests) — HPB SG FoodID catalog, CSV formula-injection & row-cap safety, SSRF barcode blocking, cache hit, and Open Food Facts v2 parsing
 - `test/widget_test.dart` (1 test) — End-to-end 360dp UI smoke test covering Today, Daily/Weekly toggle, Water, SG FoodID logging, Exceeded Alert banner, Insights, and Profile
 - `test/adaptive_foldable_test.dart` (8 tests) — Foldable cover (`340×800`), medium & wide landscape (`660×360`, `800×360`), physical 28dp hinge (`720×840`), soft-fold 24dp crease (`840×880`), live fold/unfold state preservation, tabletop posture (`760×720`), and expanded tablet/desktop (`1280×800`)
-- `test/meal_photo_analyzer_test.dart` (10 tests) — `VisualPlateSignature` pixel cues, LLM sanitization/clamping & stringified number coercion, encrypted local key persistence & sign-out wipe, `x-goog-api-key` header transport, Tier 1A/1B/2 fallback, adaptive `<= 74 KB` EXIF-stripped JPEG compression, and `MealPhotoSheet` camera + auto-analysis widget flow
+- `test/meal_photo_analyzer_test.dart` (11 tests) — `VisualPlateSignature` pixel cues, LLM sanitization/clamping & stringified number coercion, encrypted local key persistence & sign-out wipe, `x-goog-api-key` header transport, Tier 1A/1B/2 fallback, dual-tier `<= 550 KB` analysis / `<= 74 KB` EXIF-stripped JPEG compression, Gemini thought-part skipping, model fallback chain, HTTP error diagnostics, `testGeminiApiKey`, and `MealPhotoSheet` camera + auto-analysis widget flow
 
 Run the Node.js syntax check and server security/MCP/vision test suite (9 tests):
 
@@ -162,7 +162,7 @@ node --test test/server_security_test.mjs
 - [Multi-Device UI Storyboard](docs/STORYBOARD.md) — Regenerated screen mockups (`docs/mockups/`) across `20:9` phones, foldables (cover, physical hinge, soft fold), and `3:4` tablets, including [Slide 5: Direct Rear Camera Viewfinder & Automatic AI Meal Vision](docs/STORYBOARD.md#slide-5-direct-rear-camera-viewfinder--automatic-ai-meal-vision-mealphotosheet--web_camera_bridge), plus the canonical M3 adaptive breakpoint matrix.
 - [Architecture Guide](docs/ARCHITECTURE.md) — App structure, adaptive foldable/orientation architecture, multi-platform configuration (Android `compileSdk 37` / `targetSdk 36`, iOS 17/18, Web), Firestore schema (6 collections), Health Connect data flow, unified food search/proxy, 3-tier AI meal vision & WebRTC camera bridge, and MCP JSON-RPC spec.
 - [Security Guide](docs/SECURITY.md) — Auth & hardened `firestore.rules`, Android/iOS hardening, `/api/food/analyze-photo` vision controls, encrypted local Gemini key storage (`flutter_secure_storage`), EXIF/GPS-stripped `<= 74 KB` JPEG thumbnails, server-side `verifyIdToken(token, true)`, rate limiting, HSTS & `Permissions-Policy`, `InputSanitizer`, CSV formula-injection defense, SSRF & raw dot-segment validation, and Health Connect read-only consent.
-- [Test Cases & Verification Report](docs/TEST_REPORT.md) — Full 46/46 automated test matrix, release APK verification, and independent subagent review approvals.
+- [Test Cases & Verification Report](docs/TEST_REPORT.md) — Full 47/47 automated test matrix, release APK verification, and independent subagent review approvals.
 
 > **Standing UI Storyboard Update Policy:** Whenever the UI is updated in a significant way, regenerate the multi-device screen mockups (`docs/mockups/`) and update `docs/STORYBOARD.md` (and storyboard artifacts) as part of the same PR before merging.
 

@@ -1,8 +1,8 @@
 # Test Cases & Verification Report — The Wong Nutrition
 
 **Date:** 2026-12-23  
-**Branch:** `feat/local-key-and-jpeg-thumbnails`  
-**Status:** **100% PASS — All 46 Automated Tests Passing (46 / 46)**, Static Analysis Clean (**0 issues**), Release Android APK Verified (`flutter build apk --release`), Firestore Security Rules **5 / 5 (Secure, deployed)**, Code & Security Review **Approved**, Material 3 UI/UX Review **Approved**.
+**Branch:** `feat/fix-gemini-vision-accuracy`  
+**Status:** **100% PASS — All 47 Automated Tests Passing (47 / 47)**, Static Analysis Clean (**0 issues**), Release Android APK Verified (`flutter build apk --release`), Firestore Security Rules **5 / 5 (Secure, deployed)**, Code & Security Review **Approved**, Material 3 UI/UX Review **Approved**.
 
 ---
 
@@ -11,18 +11,18 @@
 | Verification Gate | Tool / Reviewer | Exit Code / Score | Result |
 | :--- | :--- | :--- | :--- |
 | Static Analysis | `flutter analyze` | `0` | **0 errors, 0 warnings, 0 infos** |
-| Dart Unit, Security, Widget, Adaptive & AI Vision Suite | `flutter test --reporter expanded` | `0` | **37 passed, 0 failed** |
+| Dart Unit, Security, Widget, Adaptive & AI Vision Suite | `flutter test --reporter expanded` | `0` | **38 passed, 0 failed** |
 | Server Syntax Check | `node --check server.js` | `0` | **Clean** |
 | Server, MCP, Vision & Cybersecurity Suite | `node --test test/server_security_test.mjs` | `0` | **9 passed, 0 failed** (8 subtests + parent suite) |
 | Android Release Build | `flutter build apk --release` | `0` | **Verified (`compileSdk = 37`, `targetSdk = 36`, `minSdk = 26`)** |
-| QA Test Runner | `QA Test Runner` | **46 / 46 (100% PASS)** | **Approved** |
+| QA Test Runner | `QA Test Runner` | **47 / 47 (100% PASS)** | **Approved** |
 | Material 3 UI/UX Audit | `Material 3 UI/UX Reviewer` | **Adaptive Hinge, Camera Viewfinder & Vision Cards Verified** | **Approved** |
 | Code & Cybersecurity Review | `Senior Code & Security Reviewer` | **0 Critical / 0 Moderate** | **Approved** |
 | Firestore Security Rules Audit | `Firestore Rules Auditor` | **5 / 5 (Secure)** | **Deployed to `the-wong-nutrition-db`** |
 
 ---
 
-## 2. Detailed Test Case Matrix (46 / 46 Passed)
+## 2. Detailed Test Case Matrix (47 / 47 Passed)
 
 ### A. Input Sanitization, Validation & Model Bounds (`test/nutrition_models_and_security_test.dart`) — **8 / 8 Passed**
 
@@ -76,7 +76,7 @@
 | 26 | `Half-opened foldable tabletop posture renders cleanly and is detected by AdaptiveLayoutInfo` | `760×720` horizontal `DisplayFeatureType.fold` in `postureHalfOpened` sets `isTabletopPosture == true` and renders cleanly | PASS |
 | 27 | `Tablet / Desktop expanded viewport (1280x800) uses extended NavigationRail and 2-pane layouts` | `1280×800` activates extended `NavigationRail` (`Quick Log` CTA button) + 2-pane layouts across all 4 tabs | PASS |
 
-### F. Direct Camera Capture, Encrypted Local Key, Adaptive JPEG & AI Meal Photo Vision (`test/meal_photo_analyzer_test.dart`) — **10 / 10 Passed**
+### F. Direct Camera Capture, Encrypted Local Key, Adaptive JPEG & AI Meal Photo Vision (`test/meal_photo_analyzer_test.dart`) — **11 / 11 Passed**
 
 | # | Test Case | Functional / Security Aspect Verified | Result |
 | :--- | :--- | :--- | :--- |
@@ -87,23 +87,24 @@
 | 32 | `falls back cleanly to on-device SG FoodID visual analyzer when server returns unavailable` | Verifies Tier 2 offline fallback matching `laksa_lunch.png` against HPB SG FoodID with alternatives | PASS |
 | 33 | `safely coerces stringified LLM numbers without throwing TypeError` | Verifies `InputSanitizer.safeNum` safely coerces string numbers and defaults invalid strings to `0` | PASS |
 | 34 | `uses Tier 1B direct Gemini Vision with x-goog-api-key header (never in URL query)` | Confirms direct Gemini fallback sends key exclusively via `x-goog-api-key` header with empty query string | PASS |
-| 35 | `displays direct Take Photo camera button alongside Gallery and auto-analyzes captured photo` | Widget test verifying `Take Photo` + `Gallery` buttons, automatic AI vision badge (`AI Vision · HIGH confidence`), itemized chip (`Sliced Fish · 155 kcal`), and 1-tap meal logging | PASS |
+| 35 | `displays direct Take Photo camera button alongside Gallery and auto-analyzes captured photo` | Widget test verifying `Take Photo` + `Gallery` buttons, automatic AI vision badge (`Gemini Vision · gemini-2.5-flash · HIGH confidence`), itemized chip (`Sliced Fish · 155 kcal`), and 1-tap meal logging | PASS |
 | 36 | `persists valid Gemini key in LocalSecretStore across restarts and clears on signOut` | Verifies encrypted local key persistence across `NutritionStore.initialize()` restarts, rejection of malformed keys without overwrite, and full wipe on `signOut()` | PASS |
-| 37 | `compresses large high-entropy PNG photo into valid <= 74 KB JPEG accepted by Firestore sanitizer` | Verifies background isolate compression of a `> 150 KB` 900×650 PNG into authentic JPEG (`FF D8 FF`, `<= 74 KB`) passing `InputSanitizer.sanitizePhotoDataUrl` (`<= 110,000` chars) | PASS |
+| 37 | `compresses large high-entropy PNG photo into valid <= 74 KB JPEG thumbnail and <= 550 KB analysis JPEG` | Verifies dual-tier isolate compression (`compressForAnalysis` `<= 550 KB` and `compressToJpeg` `<= 74 KB`, authentic `FF D8 FF` magic bytes, passing Firestore `photoDataUrl` sanitizer) | PASS |
+| 38 | `skips Gemini thought parts, falls back across model chain, and surfaces real HTTP errors` | Verifies `thought: true` part skipping, `404` fallback from `gemini-2.5-flash` to `gemini-3.5-flash-lite`, HTTP `400` `diagnosticMessage` surfacing, and `testGeminiApiKey` real error reporting | PASS |
 
 ### G. Cloud Run Server, MCP AI Connection, Vision API & Cybersecurity Tests (`test/server_security_test.mjs`) — **9 / 9 Passed**
 
 | # | Test Case | Security / Functional Aspect Verified | Result |
 | :--- | :--- | :--- | :--- |
-| 38 | `/healthz returns 200 OK JSON with security headers` | Verifies `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, and `Strict-Transport-Security` | PASS |
-| 39 | `/api/ai/manifest.json advertises MCP tools for Claude` | Confirms `POST /api/ai/mcp` and all 4 read-only MCP tools are advertised | PASS |
-| 40 | `AI / MCP endpoints fail closed (401) across all routes & forged JWTs` | Verifies missing token, forged `alg: none` JWT, and oversized `>8 KB` bearer tokens return `401` on `/api/ai/mcp`, `/summary`, `/meals`, `/body-metrics`, and `/goals` | PASS |
-| 41 | `enforces HTTP methods (405) on read-only endpoints` | Rejects `POST /api/food/search` and `DELETE /` with `405 Method Not Allowed` | PASS |
-| 42 | `blocks path traversal & null-byte attempts to server.js, package.json, and config` | Confirms `/%2e%2e/`, `/%252e%252e/`, `/../../server.js`, `/../firebase-applet-config.json`, and `%00` never leak server/config files | PASS |
-| 43 | `rejects invalid or SSRF barcodes with 400 before upstream call` | Rejects raw/encoded dot-segment traversal (`..`, `%2e%2e`, `../../etc/passwd`) and query injection payloads with `400` | PASS |
-| 44 | `handles empty food search cleanly without upstream call` | Empty `?q=` returns `200 { products: [] }` without calling upstream | PASS |
-| 45 | `/api/food/analyze-photo enforces POST, JSON object, MIME allowlist, magic bytes, size cap & safe fallback` | Verifies `405` on GET, `400` on `null` JSON / `image/svg+xml` / invalid base64 / spoofed JPEG magic bytes, `413` on `>2 MB` body, and `200 { analyzer: 'unavailable', configured: false }` when `GEMINI_API_KEY` is unset | PASS |
-| 46 | Parent test suite aggregation | Full Node.js test harness completes cleanly (`0` failures) | PASS |
+| 39 | `/healthz returns 200 OK JSON with security headers` | Verifies `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, and `Strict-Transport-Security` | PASS |
+| 40 | `/api/ai/manifest.json advertises MCP tools for Claude` | Confirms `POST /api/ai/mcp` and all 4 read-only MCP tools are advertised | PASS |
+| 41 | `AI / MCP endpoints fail closed (401) across all routes & forged JWTs` | Verifies missing token, forged `alg: none` JWT, and oversized `>8 KB` bearer tokens return `401` on `/api/ai/mcp`, `/summary`, `/meals`, `/body-metrics`, and `/goals` | PASS |
+| 42 | `enforces HTTP methods (405) on read-only endpoints` | Rejects `POST /api/food/search` and `DELETE /` with `405 Method Not Allowed` | PASS |
+| 43 | `blocks path traversal & null-byte attempts to server.js, package.json, and config` | Confirms `/%2e%2e/`, `/%252e%252e/`, `/../../server.js`, `/../firebase-applet-config.json`, and `%00` never leak server/config files | PASS |
+| 44 | `rejects invalid or SSRF barcodes with 400 before upstream call` | Rejects raw/encoded dot-segment traversal (`..`, `%2e%2e`, `../../etc/passwd`) and query injection payloads with `400` | PASS |
+| 45 | `handles empty food search cleanly without upstream call` | Empty `?q=` returns `200 { products: [] }` without calling upstream | PASS |
+| 46 | `/api/food/analyze-photo enforces POST, JSON object, MIME allowlist, magic bytes, size cap & safe fallback` | Verifies `405` on GET, `400` on `null` JSON / `image/svg+xml` / invalid base64 / spoofed JPEG magic bytes, `413` on `>2 MB` body, and `200 { analyzer: 'unavailable', configured: false }` when `GEMINI_API_KEY` is unset | PASS |
+| 47 | Parent test suite aggregation | Full Node.js test harness completes cleanly (`0` failures) | PASS |
 
 ---
 
@@ -111,4 +112,4 @@
 
 1. **Firestore Rules (`2/5 -> 5/5`):** Resolved immutable `createdAt`/`recordedAt` upsert collision on `customFoods` and `bodyMetrics`, enforced UID-prefixed deterministic document IDs (`hasCallerUidPrefix`), separated `isListOwner()` from null-safe `isExistingDocOwner()`, and tightened `isIsoTime()` ISO-8601 regex + `isIntRange()` checks.
 2. **Cybersecurity Hardening (`0 Critical / 0 Moderate`):** Hardened `/api/food/analyze-photo` with POST-only enforcement, non-object JSON `400` guard, MIME allowlist, authentic magic-byte verification, `2 MB` body cap, Firebase Bearer `401` quota gate when `GEMINI_API_KEY` is set, `x-goog-api-key` header-only key transport, filename-only `hint` prompt-injection fencing, LLM numeric bounds clamping, encrypted local-only Gemini key storage (`flutter_secure_storage` with iOS `first_unlock_this_device`, auto-cleared on Sign Out & Clear Key), EXIF/GPS-stripped `<= 74 KB` JPEG re-encoding, and WebRTC `streamSeq` track-cleanup race guards.
-3. **Material 3 UI/UX, Foldable & Direct Camera Ergonomics:** Added direct rear-camera live viewfinder (`getUserMedia` + `capture="environment"` fallback on Web; native rear shutter on Android/iOS), adaptive JPEG thumbnail compression (isolate + Web `<canvas>`), automatic 3-tier AI meal breakdown cards inside `560dp`-constrained sheets, `AdaptiveLayoutInfo`/`AdaptiveTwoPane` physical hinge & `24dp` soft-fold alignment, scrollable `NavigationRail` on short `360dp` landscape screens, content-scoped `Scaffold`, and `compileSdk = 37` / `targetSdk = 36` release APK verification.
+3. **Gemini Vision Accuracy & Material 3 UI/UX:** Upgraded to dual-tier isolate JPEG compression (`1024px <= 550 KB` analysis + `<= 74 KB` thumbnail), Gemini `thought: true` part skipping, OpenAPI `responseSchema`, dish-first registered-dietitian prompt, ordered multi-model fallback (`gemini-2.5-flash` → `gemini-3.5-flash-lite` → `gemini-2.5-flash-lite`), transparent engine/error diagnostics in `MealPhotoSheet`, and 1-tap `Test Gemini Key` verification in `ProfileScreen`, alongside adaptive foldable hinge layouts and `compileSdk = 37` / `targetSdk = 36` release APK verification.

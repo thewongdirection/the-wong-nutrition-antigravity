@@ -26,16 +26,17 @@ Future<CapturedCameraPhoto?> captureLiveWebCameraPhoto() {
 }
 
 /// Uses hardware-accelerated browser `<canvas>` to adaptively compress any uploaded
-/// photo into a crisp JPEG thumbnail guaranteed under [maxRawBytes] (~74 KB).
-/// Returns null on non-web platforms (where Dart isolate compressor is used).
+/// photo into a crisp JPEG guaranteed under [maxRawBytes] (~74 KB thumbnail or ~550 KB analysis).
 Future<Uint8List?> compressWebImageToJpegThumbnail(
   Uint8List rawBytes, {
   String mimeType = 'image/jpeg',
   int maxRawBytes = 74000,
+  int startMaxDim = 520,
 }) {
   return impl.compressWebImageToJpegThumbnail(
     rawBytes,
     mimeType: mimeType,
     maxRawBytes: maxRawBytes,
+    startMaxDim: startMaxDim,
   );
 }
