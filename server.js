@@ -8,6 +8,29 @@ const WEB_DIR = path.join(__dirname, 'build', 'web');
 const MAX_JSON_BODY_BYTES = 32 * 1024;
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_MAX_REQUESTS = 90;
+const NO_CACHE_STATIC_FILES = new Set([
+  'flutter_bootstrap.js',
+  'main.dart.js',
+  'flutter_service_worker.js',
+  'manifest.json',
+  'version.json',
+]);
+
+function computeWebAssetVersion() {
+  const rev = String(process.env.K_REVISION || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]/g, '')
+    .slice(0, 64);
+  if (rev) return rev;
+  try {
+    const stat = fs.statSync(path.join(WEB_DIR, 'main.dart.js'));
+    return `${Math.trunc(stat.mtimeMs)}-${stat.size}`;
+  } catch {
+    return String(Date.now());
+  }
+}
+
+const WEB_ASSET_VERSION = computeWebAssetVersion();
 
 const rateBuckets = new Map();
 
@@ -768,11 +791,56 @@ const server = http.createServer(async (req, res) => {
         filePath = path.join(resolvedWebDir, 'index.html');
       }
       const ext = path.extname(filePath).toLowerCase();
+      const baseName = path.basename(filePath);
       const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-      const cacheHeader =
-        ext === '.html' || filePath.endsWith('flutter_service_worker.js')
-          ? 'no-cache'
-          : 'public, max-age=3600';
+      const isNoCacheAsset =
+        ext === '.html' || ext === '.apk' || NO_CACHE_STATIC_FILES.has(baseName);
+      const cacheHeader = isNoCacheAsset
+        ? 'no-cache, no-store, must-revalidate'
+        : 'public, max-age=3600';
+
+      const shouldRewriteBootstrapRefs =
+        filePath === path.join(resolvedWebDir, 'index.html') ||
+        filePath === path.join(resolvedWebDir, 'flutter_bootstrap.js');
+
+      if (shouldRewriteBootstrapRefs) {
+        fs.readFile(filePath, 'utf8', (readErr, rawText) => {
+          if (readErr) {
+            if (!res.headersSent) {
+              sendJson(res, 404, { error: 'Static asset unavailable' });
+            } else {
+              res.end();
+            }
+            return;
+          }
+          let bodyText = rawText;
+          if (baseName === 'index.html') {
+            bodyText = bodyText.replace(
+              'src="flutter_bootstrap.js"',
+              `src="flutter_bootstrap.js?v=${WEB_ASSET_VERSION}"`
+            );
+          } else if (baseName === 'flutter_bootstrap.js') {
+            bodyText = bodyText.replace(
+              '"mainJsPath":"main.dart.js"',
+              `"mainJsPath":"main.dart.js?v=${WEB_ASSET_VERSION}"`
+            );
+          }
+          const payload = Buffer.from(bodyText, 'utf8');
+          const headers = {
+            ...SECURITY_HEADERS,
+            'Content-Type': contentType,
+            'Cache-Control': cacheHeader,
+            'Content-Length': String(payload.length),
+          };
+          res.writeHead(200, headers);
+          if (req.method === 'HEAD') {
+            res.end();
+          } else {
+            res.end(payload);
+          }
+        });
+        return;
+      }
 
       const stream = fs.createReadStream(filePath);
       stream.on('error', () => {
