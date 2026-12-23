@@ -9,6 +9,7 @@ import '../firebase/firebase_config.dart';
 import '../models/nutrition_models.dart';
 import 'food_database_service.dart';
 import 'health_connect_service.dart';
+import 'meal_photo_analyzer.dart';
 import 'notification_service.dart';
 
 enum SyncStatus { signedOut, syncing, synced, error }
@@ -18,10 +19,12 @@ class NutritionStore extends ChangeNotifier {
     FoodDatabaseService? foodDb,
     HealthConnectService? healthConnect,
     NotificationService? notifications,
+    MealPhotoAnalyzerService? photoAnalyzer,
     this.enableFirebase = true,
   })  : foodDb = foodDb ?? FoodDatabaseService(),
         healthConnect = healthConnect ?? HealthConnectService(),
-        notifications = notifications ?? NotificationService() {
+        notifications = notifications ?? NotificationService(),
+        photoAnalyzer = photoAnalyzer ?? MealPhotoAnalyzerService() {
     final now = DateTime.now();
     _selectedDate = DateTime(now.year, now.month, now.day);
   }
@@ -29,6 +32,7 @@ class NutritionStore extends ChangeNotifier {
   final FoodDatabaseService foodDb;
   final HealthConnectService healthConnect;
   final NotificationService notifications;
+  final MealPhotoAnalyzerService photoAnalyzer;
   final bool enableFirebase;
 
   FirebaseAuth? _auth;
@@ -155,6 +159,7 @@ class NutritionStore extends ChangeNotifier {
     _popupFallbackNeeded = false;
 
     if (nextUser == null) {
+      photoAnalyzer.setUserGeminiApiKey('');
       _syncStatus = SyncStatus.signedOut;
       _statusMessage = 'Sign in with Google to sync across devices.';
       _profile = UserProfile.defaults();
@@ -769,6 +774,7 @@ class NutritionStore extends ChangeNotifier {
     _authSub?.cancel();
     _cancelFirestoreSubs();
     foodDb.dispose();
+    photoAnalyzer.dispose();
     super.dispose();
   }
 }

@@ -15,7 +15,7 @@ Minimalist dark-mode Material 3 nutrition, hydration, body composition, and Goog
 - **HPB SG FoodID + Open Food Facts + Meal Photos**:
   - **55 built-in HPB SG FoodID** Singapore hawker, kopitiam, and staple dishes across 9 categories, searchable offline, plus a CSV importer for HPB SG FoodID exports.
   - **Live Open Food Facts** search (Singapore-prioritized with global fallback) and **EAN/UPC barcode scanning** (`mobile_scanner` on mobile + manual input & quick test barcodes), automatically cached per user in Firestore.
-  - **Meal Photo Logging** (`image_picker`) with 1-tap HPB SG FoodID smart matching, portion multipliers, and compressed JPEG thumbnails.
+  - **Direct Camera Capture & Automatic AI Meal Vision**: 1-tap rear camera capture (in-app live `getUserMedia` viewfinder with plate reticle & Flip/Shutter on Web/PWA; native rear shutter on Android/iOS) with automatic 3-tier dish identification & itemized macro breakdown (`POST /api/food/analyze-photo` → optional session-only Gemini Vision key → 100% offline pixel + HPB SG FoodID matcher), portion multipliers, and compact synced thumbnails.
 - **Daily & Weekly Macro Targets and Exceeded Alerts**: Independently configurable daily and weekly calorie/protein/carb/fat targets (or linked `7 × daily`), early warning thresholds (70–100%), daily check-in reminders, per-day/per-week deduplicated alert banners with a Today tab badge, and Android local notifications (`flutter_local_notifications`).
 - **Hosted AI & MCP Server for Claude**: Built-in Node.js companion (`server.js`) exposing a Model Context Protocol (JSON-RPC 2.0) endpoint (`POST /api/ai/mcp`), discovery manifest (`GET /api/ai/manifest.json`), and read-only REST endpoints protected by Firebase Admin `verifyIdToken(token, true)` (with revoked-token checks) and per-IP rate limiting.
 
@@ -23,7 +23,7 @@ Minimalist dark-mode Material 3 nutrition, hydration, body composition, and Goog
 
 - **Flutter & Dart**: Dart SDK `^3.14.0` (Flutter matching `pubspec.yaml`)
 - **Node.js**: `>=22.0.0` (for `server.js` and server security tests)
-- **Android Build**: Android SDK `compileSdk = 36`, `targetSdk = 36`, `minSdk = 26` (Android 15/16+ & Health Connect), Java 17
+- **Android Build**: Android SDK `compileSdk = 37`, `targetSdk = 36`, `minSdk = 26` (Android 15/16+ & Health Connect), Java 17
 - **iOS Build (macOS)**: Xcode supporting iOS 17 & 18 (`IPHONEOS_DEPLOYMENT_TARGET = 17.0`), CocoaPods
 
 ## Local Development
@@ -86,7 +86,7 @@ flutter build apk --debug
 
 Output APKs are written under `build/app/outputs/flutter-apk/`.
 
-> **Android Platform Details:** Targets API 36 (`compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`), extends `FlutterFragmentActivity` in `MainActivity`, sets `android:allowBackup="false"` and `android:usesCleartextTraffic="false"`, declares only 7 read-only Health Connect permissions, and wires both Android 13- (`androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`) and Android 14+ (`ViewPermissionUsageActivity` / `android.intent.action.VIEW_PERMISSION_USAGE`) rationale hooks.
+> **Android Platform Details:** Compiles against API 37 and targets API 36 (`compileSdk = 37`, `targetSdk = 36`, `minSdk = 26`), extends `FlutterFragmentActivity` in `MainActivity`, sets `android:allowBackup="false"`, `android:usesCleartextTraffic="false"`, `android:resizeableActivity="true"`, optional `android.hardware.camera` feature + `IMAGE_CAPTURE` query, declares only 7 read-only Health Connect permissions, and wires both Android 13- (`androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`) and Android 14+ (`ViewPermissionUsageActivity` / `android.intent.action.VIEW_PERMISSION_USAGE`) rationale hooks.
 
 ### iOS (iOS 17 & 18, macOS)
 
@@ -99,9 +99,9 @@ flutter build ios --release --no-codesign
 
 ## Testing & Analysis
 
-All **35 automated tests** (27 Flutter + 8 Node.js) pass with `0` analyzer issues (see [docs/TEST_REPORT.md](docs/TEST_REPORT.md)).
+All **44 automated tests** (35 Flutter + 9 Node.js) pass with `0` analyzer issues (see [docs/TEST_REPORT.md](docs/TEST_REPORT.md)).
 
-Run static analysis and all Flutter unit/widget/adaptive tests:
+Run static analysis and all Flutter unit/widget/adaptive/vision tests:
 
 ```bash
 flutter analyze
@@ -115,8 +115,9 @@ Test suites under `test/`:
 - `test/sg_food_id_and_food_db_test.dart` (6 tests) — HPB SG FoodID catalog, CSV formula-injection & row-cap safety, SSRF barcode blocking, cache hit, and Open Food Facts v2 parsing
 - `test/widget_test.dart` (1 test) — End-to-end 360dp UI smoke test covering Today, Daily/Weekly toggle, Water, SG FoodID logging, Exceeded Alert banner, Insights, and Profile
 - `test/adaptive_foldable_test.dart` (8 tests) — Foldable cover (`340×800`), medium & wide landscape (`660×360`, `800×360`), physical 28dp hinge (`720×840`), soft-fold 24dp crease (`840×880`), live fold/unfold state preservation, tabletop posture (`760×720`), and expanded tablet/desktop (`1280×800`)
+- `test/meal_photo_analyzer_test.dart` (8 tests) — `VisualPlateSignature` pixel cues, LLM sanitization/clamping & stringified number coercion, session-only key validation & `x-goog-api-key` header transport, Tier 1A/1B/2 fallback, and `MealPhotoSheet` camera + auto-analysis widget flow
 
-Run the Node.js syntax check and server security/MCP test suite (8 tests):
+Run the Node.js syntax check and server security/MCP/vision test suite (9 tests):
 
 ```bash
 node --check server.js
@@ -158,10 +159,10 @@ node --test test/server_security_test.mjs
 
 ## Documentation
 
-- [Multi-Device UI Storyboard](docs/STORYBOARD.md) — Regenerated screen mockups (`docs/mockups/`) across `20:9` phones, foldables (cover, physical hinge, soft fold), and `3:4` tablets, plus the canonical M3 adaptive breakpoint matrix.
-- [Architecture Guide](docs/ARCHITECTURE.md) — App structure, adaptive foldable/orientation architecture, multi-platform configuration (Android API 36, iOS 17/18, Web), Firestore schema (6 collections), Health Connect data flow, unified food search/proxy, and MCP JSON-RPC spec.
-- [Security Guide](docs/SECURITY.md) — Auth & hardened `firestore.rules`, Android/iOS hardening, server-side `verifyIdToken(token, true)`, rate limiting, HSTS & `Permissions-Policy`, `InputSanitizer`, CSV formula-injection defense, `photoDataUrl` allowlist/cap, SSRF & raw dot-segment validation, and Health Connect read-only consent.
-- [Test Cases & Verification Report](docs/TEST_REPORT.md) — Full 35/35 automated test matrix and independent subagent review approvals.
+- [Multi-Device UI Storyboard](docs/STORYBOARD.md) — Regenerated screen mockups (`docs/mockups/`) across `20:9` phones, foldables (cover, physical hinge, soft fold), and `3:4` tablets, including [Slide 5: Direct Rear Camera Viewfinder & Automatic AI Meal Vision](docs/STORYBOARD.md#slide-5-direct-rear-camera-viewfinder--automatic-ai-meal-vision-mealphotosheet--web_camera_bridge), plus the canonical M3 adaptive breakpoint matrix.
+- [Architecture Guide](docs/ARCHITECTURE.md) — App structure, adaptive foldable/orientation architecture, multi-platform configuration (Android `compileSdk 37` / `targetSdk 36`, iOS 17/18, Web), Firestore schema (6 collections), Health Connect data flow, unified food search/proxy, 3-tier AI meal vision & WebRTC camera bridge, and MCP JSON-RPC spec.
+- [Security Guide](docs/SECURITY.md) — Auth & hardened `firestore.rules`, Android/iOS hardening, `/api/food/analyze-photo` vision controls & session-only key isolation, server-side `verifyIdToken(token, true)`, rate limiting, HSTS & `Permissions-Policy`, `InputSanitizer`, CSV formula-injection defense, `photoDataUrl` allowlist/cap, SSRF & raw dot-segment validation, and Health Connect read-only consent.
+- [Test Cases & Verification Report](docs/TEST_REPORT.md) — Full 44/44 automated test matrix, release APK verification, and independent subagent review approvals.
 
 > **Standing UI Storyboard Update Policy:** Whenever the UI is updated in a significant way, regenerate the multi-device screen mockups (`docs/mockups/`) and update `docs/STORYBOARD.md` (and storyboard artifacts) as part of the same PR before merging.
 

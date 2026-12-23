@@ -40,6 +40,220 @@
   </script>
 </head>
 <body>
+  <script>
+    // Direct in-app live camera viewfinder for Web / Android Chrome PWA.
+    // Defaults to rear camera (facingMode: environment), stops all tracks on close/race,
+    // and falls back cleanly to native <input capture="environment"> if getUserMedia is blocked.
+    window.__wongCaptureCameraPhoto = function() {
+      return new Promise(function(resolve) {
+        function fallbackCaptureInput() {
+          try {
+            var input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/*';
+            input.setAttribute('capture', 'environment');
+            input.style.display = 'none';
+            document.body.appendChild(input);
+            var settled = false;
+            function finish(val) {
+              if (settled) return;
+              settled = true;
+              if (input.parentNode) input.parentNode.removeChild(input);
+              resolve(val);
+            }
+            input.addEventListener('change', function() {
+              var file = input.files && input.files[0];
+              if (!file) return finish(null);
+              var reader = new FileReader();
+              reader.onload = function() {
+                var img = new Image();
+                img.onload = function() {
+                  finish(encodeCanvasPair(img, img.naturalWidth, img.naturalHeight));
+                };
+                img.onerror = function() { finish(null); };
+                img.src = reader.result;
+              };
+              reader.onerror = function() { finish(null); };
+              reader.readAsDataURL(file);
+            });
+            input.addEventListener('cancel', function() { finish(null); });
+            input.click();
+          } catch (e) {
+            resolve(null);
+          }
+        }
+
+        function encodeCanvasPair(source, srcW, srcH) {
+          function renderSized(maxDim, quality) {
+            var scale = Math.min(1, maxDim / Math.max(srcW || 1, srcH || 1));
+            var w = Math.max(1, Math.round((srcW || 640) * scale));
+            var h = Math.max(1, Math.round((srcH || 480) * scale));
+            var c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            var ctx = c.getContext('2d');
+            if (!ctx) return '';
+            ctx.drawImage(source, 0, 0, w, h);
+            var dataUrl = c.toDataURL('image/jpeg', quality);
+            return dataUrl.split(',')[1] || '';
+          }
+          var analysisBase64 = renderSized(1024, 0.82);
+          if (!analysisBase64) return null;
+          return JSON.stringify({
+            analysisBase64: analysisBase64,
+            thumbnailBase64: renderSized(380, 0.55),
+            mimeType: 'image/jpeg'
+          });
+        }
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          return fallbackCaptureInput();
+        }
+
+        var facingMode = 'environment';
+        var activeStream = null;
+        var closed = false;
+        var streamSeq = 0;
+
+        var overlay = document.createElement('div');
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-label', 'Take Meal Photo');
+        overlay.style.cssText = [
+          'position:fixed', 'inset:0', 'z-index:999999',
+          'background:#0B0D10', 'display:flex', 'flex-direction:column',
+          'align-items:center', 'justify-content:space-between',
+          'padding:env(safe-area-inset-top,16px) 16px env(safe-area-inset-bottom,24px)',
+          'box-sizing:border-box', 'color:#F5F7FA'
+        ].join(';');
+
+        var topBar = document.createElement('div');
+        topBar.style.cssText = 'width:100%;max-width:560px;display:flex;align-items:center;justify-content:space-between;padding:8px 0;';
+
+        var titleEl = document.createElement('div');
+        titleEl.textContent = 'Snap Meal Photo';
+        titleEl.style.cssText = 'font-size:16px;font-weight:800;letter-spacing:0.2px;';
+
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.textContent = 'Cancel';
+        closeBtn.style.cssText = 'background:#1B202B;color:#F5F7FA;border:1px solid #2A3442;border-radius:999px;padding:0 18px;min-height:48px;min-width:72px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;cursor:pointer;';
+
+        topBar.appendChild(titleEl);
+        topBar.appendChild(closeBtn);
+
+        var frameWrap = document.createElement('div');
+        frameWrap.style.cssText = 'position:relative;width:100%;max-width:560px;flex:1;max-height:70vh;margin:10px 0;border-radius:20px;overflow:hidden;background:#131720;border:1px solid #242E3B;display:flex;align-items:center;justify-content:center;';
+
+        var video = document.createElement('video');
+        video.setAttribute('playsinline', '');
+        video.setAttribute('autoplay', '');
+        video.muted = true;
+        video.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+
+        var reticle = document.createElement('div');
+        reticle.style.cssText = 'position:absolute;inset:12%;border:2px dashed rgba(52,211,153,0.75);border-radius:18px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,0.18);';
+
+        var hintBadge = document.createElement('div');
+        hintBadge.textContent = 'Center your plate — AI will analyze dish & macros';
+        hintBadge.style.cssText = 'position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(11,13,16,0.88);border:1px solid rgba(52,211,153,0.45);color:#F5F7FA;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis;';
+
+        frameWrap.appendChild(video);
+        frameWrap.appendChild(reticle);
+        frameWrap.appendChild(hintBadge);
+
+        var controls = document.createElement('div');
+        controls.style.cssText = 'width:100%;max-width:560px;display:flex;align-items:center;justify-content:space-around;padding:10px 0 6px;';
+
+        var flipBtn = document.createElement('button');
+        flipBtn.type = 'button';
+        flipBtn.textContent = 'Flip';
+        flipBtn.style.cssText = 'background:#1B202B;color:#F5F7FA;border:1px solid #2A3442;border-radius:999px;padding:0 18px;min-height:48px;min-width:78px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;cursor:pointer;';
+
+        var shutterBtn = document.createElement('button');
+        shutterBtn.type = 'button';
+        shutterBtn.setAttribute('aria-label', 'Capture meal photo');
+        shutterBtn.style.cssText = 'width:72px;height:72px;border-radius:999px;background:#34D399;border:5px solid #052E1E;box-shadow:0 0 0 3px #34D399;cursor:pointer;';
+
+        var spacer = document.createElement('div');
+        spacer.style.cssText = 'min-width:78px;';
+
+        controls.appendChild(flipBtn);
+        controls.appendChild(shutterBtn);
+        controls.appendChild(spacer);
+
+        overlay.appendChild(topBar);
+        overlay.appendChild(frameWrap);
+        overlay.appendChild(controls);
+
+        function stopTracks() {
+          video.srcObject = null;
+          if (activeStream) {
+            activeStream.getTracks().forEach(function(t) { t.stop(); });
+            activeStream = null;
+          }
+        }
+
+        function onKeyDown(ev) {
+          if (ev.key === 'Escape') {
+            ev.preventDefault();
+            cleanup(null);
+          }
+        }
+
+        function cleanup(result) {
+          if (closed) return;
+          closed = true;
+          streamSeq += 1;
+          document.removeEventListener('keydown', onKeyDown);
+          stopTracks();
+          if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+          resolve(result);
+        }
+
+        function startStream() {
+          var mySeq = ++streamSeq;
+          stopTracks();
+          return navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 960 } },
+            audio: false
+          }).then(function(stream) {
+            if (closed || mySeq !== streamSeq) {
+              stream.getTracks().forEach(function(t) { t.stop(); });
+              return;
+            }
+            activeStream = stream;
+            video.srcObject = stream;
+            return video.play();
+          });
+        }
+
+        document.addEventListener('keydown', onKeyDown);
+        closeBtn.addEventListener('click', function() { cleanup(null); });
+        flipBtn.addEventListener('click', function() {
+          if (closed) return;
+          facingMode = facingMode === 'environment' ? 'user' : 'environment';
+          startStream().catch(function() {});
+        });
+        shutterBtn.addEventListener('click', function() {
+          if (closed || !video.videoWidth || !video.videoHeight) return;
+          var payload = encodeCanvasPair(video, video.videoWidth, video.videoHeight);
+          cleanup(payload);
+        });
+
+        document.body.appendChild(overlay);
+        startStream().catch(function() {
+          if (closed) return;
+          closed = true;
+          streamSeq += 1;
+          document.removeEventListener('keydown', onKeyDown);
+          stopTracks();
+          if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+          fallbackCaptureInput();
+        });
+      });
+    };
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

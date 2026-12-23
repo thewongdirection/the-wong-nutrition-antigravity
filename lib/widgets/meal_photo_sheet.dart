@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
@@ -6,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/sg_food_id_catalog.dart';
 import '../models/nutrition_models.dart';
+import '../services/meal_photo_analyzer.dart';
 import '../services/nutrition_store.dart';
+import '../services/web_camera_bridge.dart';
 import '../theme/app_theme.dart';
 
 class MealPhotoSheet extends StatefulWidget {
@@ -14,10 +17,16 @@ class MealPhotoSheet extends StatefulWidget {
     super.key,
     required this.store,
     required this.initialMealType,
+    this.initialPhotoBytes,
+    this.initialPhotoHint = '',
   });
 
   final NutritionStore store;
   final MealType initialMealType;
+
+  /// Optional pre-captured photo bytes (useful for share intents & widget tests).
+  final Uint8List? initialPhotoBytes;
+  final String initialPhotoHint;
 
   @override
   State<MealPhotoSheet> createState() => _MealPhotoSheetState();
@@ -33,17 +42,34 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
 
   late MealType _mealType;
   Uint8List? _photoBytes;
+  Uint8List? _analysisBytes;
+  String _analysisMimeType = 'image/jpeg';
   String _photoDataUrl = '';
+  String _photoHint = '';
   String? _photoNotice;
   double _servings = 1.0;
+  bool _analyzing = false;
   bool _saving = false;
-  String _matchedSourceLabel = 'HPB SG FoodID Smart Match';
+  int _analysisSeq = 0;
+  MealPhotoAnalysisResult? _analysis;
+  String _matchedSourceLabel = 'AI Meal Photo Analysis';
   List<FoodItem> _suggestions = SgFoodIdCatalog.items.take(6).toList();
 
   @override
   void initState() {
     super.initState();
     _mealType = widget.initialMealType;
+    if (widget.initialPhotoBytes != null && widget.initialPhotoBytes!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _acceptPhotoBytes(
+            analysisBytes: widget.initialPhotoBytes!,
+            thumbnailBytes: widget.initialPhotoBytes!,
+            hint: widget.initialPhotoHint,
+          );
+        }
+      });
+    }
   }
 
   @override
@@ -56,43 +82,190 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
     super.dispose();
   }
 
-  Future<void> _pickPhoto(ImageSource source) async {
+  /// Directly launches the camera (in-app live WebRTC rear camera on Web,
+  /// native rear camera shutter on Android 15/16 and iOS 17/18).
+  Future<void> _takePhotoDirect() async {
     try {
-      final file = await _picker.pickImage(
-        source: source,
-        maxWidth: 420,
-        maxHeight: 420,
-        imageQuality: 50,
-      );
-      if (file == null) return;
-      final bytes = await file.readAsBytes();
-      final encoded = base64Encode(bytes);
-      final candidateUrl = 'data:image/jpeg;base64,$encoded';
-      final safeUrl = InputSanitizer.sanitizePhotoDataUrl(candidateUrl);
-
-      if (!mounted) return;
-      setState(() {
-        _photoBytes = bytes;
-        _photoDataUrl = safeUrl;
-        _photoNotice = safeUrl.isEmpty
-            ? 'Image exceeded cloud thumbnail cap (~80 KB). Nutrition macros will still sync.'
-            : null;
-        if (_nameCtrl.text.trim().isEmpty) {
-          final stem = file.name
-              .replaceAll(RegExp(r'\.[^.]+$'), '')
-              .replaceAll(RegExp(r'[_-]+'), ' ')
-              .trim();
-          final matches = SgFoodIdCatalog.search(stem);
-          if (stem.length >= 3 && matches.isNotEmpty) {
-            _applySuggestion(matches.first);
-          }
+      if (kIsWeb) {
+        final captured = await captureLiveWebCameraPhoto();
+        if (captured != null) {
+          await _acceptPhotoBytes(
+            analysisBytes: captured.analysisBytes,
+            thumbnailBytes: captured.thumbnailBytes,
+            mimeType: captured.mimeType,
+          );
         }
-      });
+        // Web bridge already handles getUserMedia + capture="environment" fallback internally.
+        return;
+      }
+      await _pickFromImagePicker(ImageSource.camera);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not access selected image.')),
+        const SnackBar(
+          content: Text('Camera unavailable. Try uploading a photo from Gallery.'),
+        ),
       );
+    }
+  }
+
+  Future<void> _pickFromImagePicker(ImageSource source) async {
+    try {
+      final file = await _picker.pickImage(
+        source: source,
+        preferredCameraDevice: CameraDevice.rear,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 80,
+      );
+      if (file == null) return;
+      final fullBytes = await file.readAsBytes();
+      if (fullBytes.isEmpty) return;
+
+      final thumbBytes = await _createCompactThumbnail(fullBytes);
+      await _acceptPhotoBytes(
+        analysisBytes: fullBytes,
+        thumbnailBytes: thumbBytes,
+        hint: file.name,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not access camera or selected image.')),
+      );
+    }
+  }
+
+  /// Downscales oversized native captures into a compact raster thumbnail so cloud sync succeeds.
+  Future<Uint8List> _createCompactThumbnail(Uint8List rawBytes) async {
+    // Already compact enough for Firestore photoDataUrl cap (~80 KB raw -> ~106 KB base64).
+    if (rawBytes.length <= 75000) return rawBytes;
+    ui.Codec? codec;
+    ui.Image? image;
+    try {
+      codec = await ui.instantiateImageCodec(
+        rawBytes,
+        targetWidth: 320,
+      );
+      final frame = await codec.getNextFrame();
+      image = frame.image;
+      final pngData = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (pngData != null && pngData.lengthInBytes <= 80000) {
+        return pngData.buffer.asUint8List();
+      }
+    } catch (_) {
+      // Fall through to original bytes (sanitizer will safely omit oversized thumbnail).
+    } finally {
+      image?.dispose();
+      codec?.dispose();
+    }
+    return rawBytes;
+  }
+
+  Future<void> _acceptPhotoBytes({
+    required Uint8List analysisBytes,
+    required Uint8List thumbnailBytes,
+    String mimeType = 'image/jpeg',
+    String hint = '',
+  }) async {
+    final thumbMime = _detectImageMime(thumbnailBytes, fallback: mimeType);
+    final detectedAnalysisMime = _detectImageMime(analysisBytes, fallback: mimeType);
+    final candidateUrl = 'data:$thumbMime;base64,${base64Encode(thumbnailBytes)}';
+    final safeUrl = InputSanitizer.sanitizePhotoDataUrl(candidateUrl);
+
+    if (!mounted) return;
+    setState(() {
+      _analysisBytes = analysisBytes;
+      _analysisMimeType = detectedAnalysisMime;
+      _photoBytes = thumbnailBytes;
+      _photoDataUrl = safeUrl;
+      _photoHint = hint;
+      _photoNotice = safeUrl.isEmpty
+          ? 'High-res photo analyzed locally; thumbnail exceeded cloud cap (~80 KB), so nutrition macros will still sync.'
+          : null;
+    });
+
+    await _runAutoAnalysis(
+      analysisBytes: analysisBytes,
+      mimeType: detectedAnalysisMime,
+      hint: hint,
+    );
+  }
+
+  static String _detectImageMime(Uint8List bytes, {String fallback = 'image/jpeg'}) {
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'image/png';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+    if (bytes.length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
+      return 'image/jpeg';
+    }
+    return fallback;
+  }
+
+  Future<void> _runAutoAnalysis({
+    required Uint8List analysisBytes,
+    String mimeType = 'image/jpeg',
+    String hint = '',
+  }) async {
+    final seq = ++_analysisSeq;
+    setState(() {
+      _analyzing = true;
+      _analysis = null;
+    });
+
+    try {
+      String? idToken;
+      try {
+        idToken = await widget.store.user?.getIdToken();
+      } catch (_) {}
+
+      final result = await widget.store.photoAnalyzer.analyzePhoto(
+        imageBytes: analysisBytes,
+        mealType: _mealType,
+        mimeType: mimeType,
+        filenameHint: hint,
+        idToken: idToken,
+      );
+
+      if (!mounted || seq != _analysisSeq) return;
+      setState(() {
+        _analysis = result;
+        _nameCtrl.text = result.dishName;
+        _calCtrl.text = result.calories.round().toString();
+        _proCtrl.text = result.proteinG.round().toString();
+        _carbCtrl.text = result.carbsG.round().toString();
+        _fatCtrl.text = result.fatG.round().toString();
+        _matchedSourceLabel = result.sourceLabel;
+        if (result.alternatives.isNotEmpty) {
+          _suggestions = result.alternatives;
+        }
+      });
+    } catch (_) {
+      if (!mounted || seq != _analysisSeq) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not auto-analyze photo. Pick an SG FoodID dish or edit macros below.'),
+        ),
+      );
+    } finally {
+      if (mounted && seq == _analysisSeq) {
+        setState(() => _analyzing = false);
+      }
     }
   }
 
@@ -105,6 +278,7 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
 
   void _applySuggestion(FoodItem item) {
     setState(() {
+      _analysis = null;
       _nameCtrl.text = item.name;
       _calCtrl.text = item.calories.round().toString();
       _proCtrl.text = item.proteinG.round().toString();
@@ -126,25 +300,36 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
     final fat = InputSanitizer.clampDouble(double.tryParse(_fatCtrl.text), 0, 1000);
 
     setState(() => _saving = true);
-    final food = FoodItem(
-      id: 'photo_${DateTime.now().millisecondsSinceEpoch}',
-      name: name,
-      brand: _matchedSourceLabel,
-      source: FoodSource.photo,
-      servingLabel: '1 meal photo',
-      calories: kcal,
-      proteinG: pro,
-      carbsG: carb,
-      fatG: fat,
-    );
-    final alerts = await widget.store.logFood(
-      food: food,
-      mealType: _mealType,
-      servings: _servings,
-      photoDataUrl: _photoDataUrl,
-    );
-    if (!mounted) return;
-    Navigator.of(context).pop((alerts: alerts, mealType: _mealType));
+    try {
+      final food = FoodItem(
+        id: 'photo_${DateTime.now().millisecondsSinceEpoch}',
+        name: name,
+        brand: _matchedSourceLabel,
+        source: FoodSource.photo,
+        servingLabel: _analysis?.servingLabel ?? '1 meal photo',
+        calories: kcal,
+        proteinG: pro,
+        carbsG: carb,
+        fatG: fat,
+      );
+      final alerts = await widget.store.logFood(
+        food: food,
+        mealType: _mealType,
+        servings: _servings,
+        photoDataUrl: _photoDataUrl,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop((alerts: alerts, mealType: _mealType));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save meal entry right now.')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
   }
 
   @override
@@ -163,12 +348,12 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Log Meal by Photo',
+                'Snap & Analyze Meal Photo',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 6),
               const Text(
-                'Snap or upload your meal, pick a 1-tap SG FoodID nutrition match, and tweak portions.',
+                'Take a photo directly with your camera or upload from gallery — dishes and nutrition are identified automatically.',
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 14),
@@ -180,20 +365,40 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
                       Image.memory(
                         _photoBytes!,
                         width: double.infinity,
-                        height: 170,
+                        height: 180,
                         fit: BoxFit.cover,
                       ),
                       Positioned(
+                        left: 10,
                         right: 10,
                         top: 10,
-                        child: FilledButton.tonalIcon(
-                          onPressed: () => setState(() {
-                            _photoBytes = null;
-                            _photoDataUrl = '';
-                            _photoNotice = null;
-                          }),
-                          icon: const Icon(Icons.refresh_rounded, size: 16),
-                          label: const Text('Retake'),
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            if (_analysisBytes != null && !_analyzing)
+                              FilledButton.tonalIcon(
+                                onPressed: () => _runAutoAnalysis(
+                                  analysisBytes: _analysisBytes!,
+                                  mimeType: _analysisMimeType,
+                                  hint: _photoHint,
+                                ),
+                                icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                                label: const Text('Re-analyze'),
+                              ),
+                            FilledButton.tonalIcon(
+                              onPressed: _takePhotoDirect,
+                              icon: const Icon(Icons.camera_alt_rounded, size: 16),
+                              label: const Text('Retake'),
+                            ),
+                            IconButton.filledTonal(
+                              tooltip: 'Choose from Gallery',
+                              onPressed: () => _pickFromImagePicker(ImageSource.gallery),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                              icon: const Icon(Icons.photo_library_outlined, size: 18),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -209,37 +414,80 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
               ] else
                 Row(
                   children: [
-                    if (!kIsWeb) ...[
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _pickPhoto(ImageSource.camera),
-                          icon: const Icon(Icons.camera_alt_outlined, color: AppColors.emerald),
-                          label: const Text('Camera'),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                          ),
+                    Expanded(
+                      flex: 6,
+                      child: FilledButton.icon(
+                        onPressed: _takePhotoDirect,
+                        icon: const Icon(Icons.camera_alt_rounded),
+                        label: const Text('Take Photo'),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                    ],
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
+                      flex: 5,
                       child: OutlinedButton.icon(
-                        onPressed: () => _pickPhoto(ImageSource.gallery),
-                        icon: const Icon(Icons.photo_library_outlined, color: AppColors.emerald),
-                        label: Text(kIsWeb ? 'Upload Meal Photo' : 'Gallery'),
+                        onPressed: () => _pickFromImagePicker(ImageSource.gallery),
+                        icon: const Icon(
+                          Icons.photo_library_outlined,
+                          color: AppColors.emerald,
+                        ),
+                        label: const Text('Gallery'),
                         style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
                         ),
                       ),
                     ),
                   ],
                 ),
+
+              // Automatic AI Meal Analysis Status & Breakdown Card
+              if (_analyzing) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.emerald.withValues(alpha: 0.45)),
+                  ),
+                  child: const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.auto_awesome_rounded, size: 16, color: AppColors.emerald),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Analyzing meal photo & estimating nutrition...',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: 10),
+                      LinearProgressIndicator(
+                        minHeight: 3,
+                        color: AppColors.emerald,
+                      ),
+                    ],
+                  ),
+                ),
+              ] else if (_analysis != null) ...[
+                const SizedBox(height: 12),
+                _AnalysisSummaryCard(result: _analysis!),
+              ],
+
               const SizedBox(height: 14),
               TextField(
                 controller: _nameCtrl,
                 onChanged: _onNameChanged,
                 decoration: const InputDecoration(
-                  labelText: 'Dish Name (auto-matches HPB SG FoodID)',
+                  labelText: 'Identified Dish (editable · HPB SG FoodID)',
                   hintText: 'e.g., Chicken Rice, Laksa, Cai Fan, Poke Bowl...',
                   prefixIcon: Icon(Icons.restaurant_rounded),
                 ),
@@ -346,7 +594,7 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: _saving ? null : _submit,
+                  onPressed: (_saving || _analyzing) ? null : _submit,
                   icon: const Icon(Icons.check_rounded),
                   label: Text(
                     _saving
@@ -358,6 +606,109 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _AnalysisSummaryCard extends StatelessWidget {
+  const _AnalysisSummaryCard({required this.result});
+  final MealPhotoAnalysisResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeLabel = result.isCloudAi
+        ? 'AI Vision · ${result.confidence.toUpperCase()} confidence'
+        : 'Smart Visual Match · HPB SG FoodID';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: result.isCloudAi
+              ? AppColors.emerald.withValues(alpha: 0.55)
+              : AppColors.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                result.isCloudAi
+                    ? Icons.auto_awesome_rounded
+                    : Icons.insights_rounded,
+                size: 16,
+                color: AppColors.emerald,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  badgeLabel,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.emerald,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (result.isCloudAi && result.items.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final item in result.items.take(6))
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.background,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Text(
+                      '${item.name} · ${item.calories.round()} kcal',
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
+            ),
+          ] else if (result.visualCues.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final cue in result.visualCues)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.background,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Text(
+                      cue,
+                      style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          if (result.notes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              result.notes,
+              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            ),
+          ],
+        ],
       ),
     );
   }

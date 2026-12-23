@@ -245,6 +245,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _openGeminiKeySheet() async {
+    final saved = await showModalBottomSheet<String?>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      backgroundColor: AppColors.surface,
+      builder: (_) => _GeminiKeySheet(
+        initialKey: widget.store.photoAnalyzer.userGeminiApiKey,
+      ),
+    );
+    if (!mounted || saved == null) return;
+    final accepted = widget.store.photoAnalyzer.setUserGeminiApiKey(saved);
+    if (!accepted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Invalid API key format (must not contain spaces or control characters).'),
+        ),
+      );
+      return;
+    }
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          widget.store.photoAnalyzer.hasUserGeminiKey
+              ? 'Gemini Vision key saved for this session (never synced to cloud).'
+              : 'Cleared session Gemini Vision key. Using Smart Visual SG FoodID.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final layout = AdaptiveLayoutInfo.of(context);
@@ -740,6 +773,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 10),
+                const Divider(),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.auto_awesome_rounded, size: 16, color: AppColors.emerald),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        store.photoAnalyzer.hasUserGeminiKey
+                            ? 'AI Meal Photo Vision: Gemini Key Active (Session)'
+                            : 'AI Meal Photo Vision: Smart Visual (Add Gemini Key)',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _openGeminiKeySheet,
+                      child: Text(store.photoAnalyzer.hasUserGeminiKey ? 'Update' : 'Configure'),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -835,6 +889,101 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _GeminiKeySheet extends StatefulWidget {
+  const _GeminiKeySheet({required this.initialKey});
+  final String initialKey;
+
+  @override
+  State<_GeminiKeySheet> createState() => _GeminiKeySheetState();
+}
+
+class _GeminiKeySheetState extends State<_GeminiKeySheet> {
+  late final TextEditingController _ctrl;
+  bool _obscure = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialKey);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'AI Meal Photo Vision (Gemini)',
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Optional: paste a Google AI Studio Gemini API key to enable full multimodal plate & ingredient identification. Stored only in memory for this session — never uploaded to cloud storage.',
+              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _ctrl,
+              obscureText: _obscure,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: 'Gemini API Key (optional)',
+                hintText: 'AIza...',
+                suffixIcon: IconButton(
+                  tooltip: _obscure ? 'Show key' : 'Hide key',
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(
+                    _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                if (widget.initialKey.isNotEmpty) ...[
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                      ),
+                      onPressed: () => Navigator.of(context).pop(''),
+                      child: const Text('Clear Key'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+                    child: const Text('Save Key'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
