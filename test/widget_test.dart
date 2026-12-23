@@ -62,7 +62,13 @@ void main() {
     expect(find.textContaining('Hainanese Chicken Rice'), findsWidgets);
 
     // Tap quick-add twice to exceed the 1000 kcal daily limit (2 * 525 = 1050 kcal)
-    final addBtn = find.byIcon(Icons.add_rounded).first;
+    final addBtn = find
+        .byWidgetPredicate(
+          (w) => w is IconButton && (w.tooltip?.startsWith('Quick add ') ?? false),
+        )
+        .first;
+    await tester.ensureVisible(addBtn);
+    await tester.pumpAndSettle();
     await tester.tap(addBtn);
     await tester.pumpAndSettle();
     await tester.tap(addBtn);

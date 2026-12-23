@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/nutrition_models.dart';
 import '../services/nutrition_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/adaptive_layout.dart';
 import '../widgets/macro_charts.dart';
 
 class InsightsScreen extends StatefulWidget {
@@ -51,6 +52,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
       isScrollControlled: true,
       showDragHandle: true,
       backgroundColor: AppColors.surface,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (ctx) => SafeArea(
         top: false,
         child: Padding(
@@ -174,6 +176,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final layout = AdaptiveLayoutInfo.of(context);
     final store = widget.store;
     final profile = store.profile;
     final series = store.calorieSeries(_rangeDays);
@@ -198,51 +201,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
         .toList();
     final latest = store.latestBodyMetric;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 108),
+    final primaryPane = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 10,
-          runSpacing: 8,
-          children: [
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'THE WONG NUTRITION',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                    color: AppColors.emerald,
-                  ),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  'Insights',
-                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
-                ),
-              ],
-            ),
-            SegmentedButton<int>(
-              style: const ButtonStyle(
-                visualDensity: VisualDensity.compact,
-              ),
-              segments: const [
-                ButtonSegment(value: 7, label: Text('7D')),
-                ButtonSegment(value: 30, label: Text('30D')),
-              ],
-              selected: {_rangeDays},
-              showSelectedIcon: false,
-              onSelectionChanged: (s) => setState(() => _rangeDays = s.first),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 16),
-
         // Daily Calories Bar Chart Card
         Card(
           child: Padding(
@@ -254,9 +215,12 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   children: [
                     Icon(Icons.circle, size: 8, color: AppColors.emerald),
                     SizedBox(width: 8),
-                    Text(
-                      'Daily Calories',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                    Expanded(
+                      child: Text(
+                        'Daily Calories',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ],
                 ),
@@ -313,7 +277,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
             Expanded(
               child: Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -326,11 +290,15 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        '${fmt.format(avgCalories.round())} kcal',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '${fmt.format(avgCalories.round())} kcal',
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -344,6 +312,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         ),
                         child: Text(
                           '${pctVsGoal >= 0 ? '+' : ''}$pctVsGoal% vs goal',
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
@@ -358,11 +327,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -375,11 +344,15 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        '$proteinHits / $_rangeDays days',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '$proteinHits / $_rangeDays days',
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -457,9 +430,12 @@ class _InsightsScreenState extends State<InsightsScreen> {
             ),
           ),
         ),
+      ],
+    );
 
-        const SizedBox(height: 12),
-
+    final secondaryPane = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         // Google Health Connect: Body Composition & Weight Card
         Card(
           child: Padding(
@@ -520,8 +496,10 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 WeightSparklineChart(weights: weightPoints),
                 if (latest != null) ...[
                   const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.spaceBetween,
                     children: [
                       _CompPill('Body Fat', '${latest.bodyFatPct.toStringAsFixed(1)}%'),
                       _CompPill('Lean Mass', '${latest.leanBodyMassKg.toStringAsFixed(1)} kg'),
@@ -594,6 +572,60 @@ class _InsightsScreenState extends State<InsightsScreen> {
               ],
             ),
           ),
+        ),
+      ],
+    );
+
+    return ListView(
+      padding: layout.pagePadding,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'THE WONG NUTRITION',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
+                    color: AppColors.emerald,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Insights',
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+            SegmentedButton<int>(
+              style: const ButtonStyle(
+                visualDensity: VisualDensity.compact,
+              ),
+              segments: const [
+                ButtonSegment(value: 7, label: Text('7D')),
+                ButtonSegment(value: 30, label: Text('30D')),
+              ],
+              selected: {_rangeDays},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => setState(() => _rangeDays = s.first),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        AdaptiveTwoPane(
+          info: layout,
+          primary: primaryPane,
+          secondary: secondaryPane,
+          primaryFlex: 1,
+          secondaryFlex: 1,
+          verticalSpacing: 12,
         ),
       ],
     );

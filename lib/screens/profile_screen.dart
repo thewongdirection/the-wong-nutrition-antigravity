@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,7 @@ import '../data/sg_food_id_catalog.dart';
 import '../models/nutrition_models.dart';
 import '../services/nutrition_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/adaptive_layout.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.store});
@@ -212,17 +215,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final baseUrl = kIsWeb && Uri.base.hasAuthority
           ? Uri.base.origin
           : '<YOUR_HOSTED_APP_URL>';
-      final snippet = '{\n'
-          '  "mcpServers": {\n'
-          '    "the-wong-nutrition": {\n'
-          '      "type": "http",\n'
-          '      "url": "$baseUrl/api/ai/mcp",\n'
-          '      "headers": {\n'
-          '        "Authorization": "Bearer $token"\n'
-          '      }\n'
-          '    }\n'
-          '  }\n'
-          '}';
+      final snippet = const JsonEncoder.withIndent('  ').convert({
+        'mcpServers': {
+          'the-wong-nutrition': {
+            'type': 'http',
+            'url': '$baseUrl/api/ai/mcp',
+            'headers': {
+              'Authorization': 'Bearer $token',
+            },
+          },
+        },
+      });
       await Clipboard.setData(ClipboardData(text: snippet));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -244,31 +247,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final layout = AdaptiveLayoutInfo.of(context);
     final store = widget.store;
     final user = store.user;
     final mcpDisplayUrl = kIsWeb && Uri.base.hasAuthority
         ? '${Uri.base.origin}/api/ai/mcp'
         : '/api/ai/mcp';
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 48),
+    final primaryPane = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'THE WONG NUTRITION',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.2,
-            color: AppColors.emerald,
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Profile & Goals',
-          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 16),
-
         // Account & Cloud Sync Card
         Card(
           child: Padding(
@@ -553,9 +541,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
         ),
+      ],
+    );
 
-        const SizedBox(height: 14),
-
+    final secondaryPane = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         // Notifications & Exceeded Reminders Card
         Card(
           child: Padding(
@@ -606,12 +597,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const Divider(),
                 const SizedBox(height: 10),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Early Warning Threshold',
-                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                    const Expanded(
+                      child: Text(
+                        'Early Warning Threshold',
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '${_warningPct.round()}%',
                       style: const TextStyle(
@@ -633,21 +626,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(
-                    'Daily Check-In Reminder (${_reminderHour.toString().padLeft(2, '0')}:00)',
+                    'Daily Check-In Reminder (${_reminderHour.clamp(6, 22).toString().padLeft(2, '0')}:00)',
                   ),
                   value: _reminderEnabled,
                   onChanged: (v) => setState(() => _reminderEnabled = v),
                 ),
                 if (_reminderEnabled)
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 10,
+                    runSpacing: 6,
                     children: [
                       const Text(
                         'Reminder Hour:',
                         style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                       ),
-                      const SizedBox(width: 10),
                       DropdownButton<int>(
-                        value: _reminderHour,
+                        value: _reminderHour.clamp(6, 22),
                         dropdownColor: AppColors.surfaceElevated,
                         items: [
                           for (int h = 6; h <= 22; h++)
@@ -660,11 +655,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           if (h != null) setState(() => _reminderHour = h);
                         },
                       ),
-                      const Spacer(),
                       TextButton(
                         onPressed: () async {
                           await store.notifications.sendTestReminder(
-                            reminderHour: _reminderHour,
+                            reminderHour: _reminderHour.clamp(6, 22),
                           );
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -684,17 +678,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         const SizedBox(height: 16),
 
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            onPressed: _saving ? null : _saveTargets,
-            icon: const Icon(Icons.save_outlined),
-            label: Text(_saving ? 'Saving...' : 'Save Daily & Weekly Goals'),
-          ),
-        ),
-
-        const SizedBox(height: 16),
-
         // AI Connection (Claude / MCP) Card
         Card(
           child: Padding(
@@ -706,9 +689,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     Icon(Icons.hub_outlined, size: 18, color: AppColors.emerald),
                     SizedBox(width: 8),
-                    Text(
-                      'AI Connection (Claude & MCP)',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                    Expanded(
+                      child: Text(
+                        'AI Connection (Claude & MCP)',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ],
                 ),
@@ -785,6 +770,67 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                 ),
               ],
+            ),
+          ),
+        ),
+      ],
+    );
+
+    final saveGoalsButton = FilledButton.icon(
+      onPressed: _saving ? null : _saveTargets,
+      icon: const Icon(Icons.save_outlined),
+      label: Text(_saving ? 'Saving...' : 'Save Daily & Weekly Goals'),
+    );
+
+    return ListView(
+      padding: layout.pagePadding,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'THE WONG NUTRITION',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
+                    color: AppColors.emerald,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Profile & Goals',
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+            if (layout.useTwoPane) saveGoalsButton,
+          ],
+        ),
+        const SizedBox(height: 16),
+        AdaptiveTwoPane(
+          info: layout,
+          primary: primaryPane,
+          secondary: secondaryPane,
+          primaryFlex: 1,
+          secondaryFlex: 1,
+          verticalSpacing: 14,
+        ),
+        const SizedBox(height: 16),
+        Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: layout.useTwoPane ? 480 : (layout.useNavigationRail ? 640 : double.infinity),
+            ),
+            child: SizedBox(
+              width: double.infinity,
+              child: saveGoalsButton,
             ),
           ),
         ),

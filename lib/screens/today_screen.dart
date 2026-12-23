@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/nutrition_models.dart';
 import '../services/nutrition_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/adaptive_layout.dart';
 import '../widgets/macro_charts.dart';
 
 class TodayScreen extends StatefulWidget {
@@ -44,6 +45,7 @@ class _TodayScreenState extends State<TodayScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final layout = AdaptiveLayoutInfo.of(context);
     final store = widget.store;
     final profile = store.profile;
     final daily = store.selectedDayTotals;
@@ -64,8 +66,339 @@ class _TodayScreenState extends State<TodayScreen> {
     final dateFmt = DateFormat('EEE, MMM d');
     final numFmt = NumberFormat('#,###');
 
+    final alertsColumn = activeAlerts.isEmpty
+        ? const SizedBox.shrink()
+        : Column(
+            children: [
+              for (final alert in activeAlerts.take(2))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: alert.severity == 'exceeded'
+                          ? AppColors.dangerSoft
+                          : AppColors.warningAmber.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: (alert.severity == 'exceeded'
+                                ? AppColors.dangerRed
+                                : AppColors.warningAmber)
+                            .withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          alert.severity == 'exceeded'
+                              ? Icons.notifications_active_rounded
+                              : Icons.warning_amber_rounded,
+                          size: 18,
+                          color: alert.severity == 'exceeded'
+                              ? AppColors.dangerRed
+                              : AppColors.warningAmber,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            alert.message,
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Dismiss alert',
+                          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                          onPressed: () => store.dismissAlert(alert),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+
+    final primaryPane = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!layout.useTwoPane && activeAlerts.isNotEmpty) alertsColumn,
+        // Hero Calorie & Macro Card with Daily/Weekly Toggle
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
+            child: Column(
+              children: [
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Text(
+                        _showWeekly ? 'Weekly Budget' : 'Daily Intake',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      SegmentedButton<bool>(
+                        style: const ButtonStyle(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('Daily')),
+                          ButtonSegment(value: true, label: Text('Weekly')),
+                        ],
+                        selected: {_showWeekly},
+                        showSelectedIcon: false,
+                        onSelectionChanged: (s) =>
+                            setState(() => _showWeekly = s.first),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                CalorieRing(
+                  consumed: totals.calories,
+                  goal: calGoal,
+                  periodLabel: _showWeekly ? 'week' : 'today',
+                ),
+                const SizedBox(height: 20),
+                MacroProgressRow(
+                  label: 'Protein',
+                  consumed: totals.proteinG,
+                  goal: proGoal,
+                  color: AppColors.proteinBlue,
+                ),
+                const SizedBox(height: 12),
+                MacroProgressRow(
+                  label: 'Carbs',
+                  consumed: totals.carbsG,
+                  goal: carbGoal,
+                  color: AppColors.carbsAmber,
+                ),
+                const SizedBox(height: 12),
+                MacroProgressRow(
+                  label: 'Fat',
+                  consumed: totals.fatG,
+                  goal: fatGoal,
+                  color: AppColors.fatCoral,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        // 1-Tap Quick Actions Bar
+        Row(
+          children: [
+            Expanded(
+              child: _QuickActionTile(
+                icon: Icons.qr_code_scanner_rounded,
+                label: 'Barcode',
+                color: AppColors.emerald,
+                onTap: () => widget.onOpenBarcode(_defaultMealForNow()),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _QuickActionTile(
+                icon: Icons.camera_alt_outlined,
+                label: 'Meal Photo',
+                color: AppColors.proteinBlue,
+                onTap: () => widget.onOpenPhoto(_defaultMealForNow()),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _QuickActionTile(
+                icon: Icons.search_rounded,
+                label: 'SG FoodID',
+                color: AppColors.carbsAmber,
+                onTap: () => widget.onOpenLog(_defaultMealForNow()),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        // Water Intake Card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.water_drop_rounded,
+                            size: 16,
+                            color: AppColors.proteinBlue,
+                          ),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Water Intake',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: AppColors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '${(waterMl / 1000).toStringAsFixed(2)} / ${(waterGoalMl / 1000).toStringAsFixed(1)} L',
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (int i = 0; i < 8; i++)
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: i < waterDots
+                                    ? AppColors.proteinBlue
+                                    : AppColors.border,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (waterMl >= 250)
+                  IconButton(
+                    tooltip: 'Remove 250 ml',
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                    onPressed: () => store.addWater(-250),
+                    icon: const Icon(
+                      Icons.remove_rounded,
+                      color: AppColors.textSecondary,
+                      size: 20,
+                    ),
+                  ),
+                IconButton.filledTonal(
+                  tooltip: 'Add 250 ml water',
+                  onPressed: () => store.addWater(250),
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppColors.surfaceElevated,
+                    foregroundColor: AppColors.textPrimary,
+                    minimumSize: const Size(48, 48),
+                  ),
+                  icon: const Icon(Icons.add_rounded),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (latestMetric != null) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 14,
+                runSpacing: 8,
+                children: [
+                  _MiniMetric(
+                    label: 'Weight',
+                    value: '${latestMetric.weightKg.toStringAsFixed(1)} kg',
+                  ),
+                  _MiniMetric(
+                    label: 'Body Fat',
+                    value: latestMetric.bodyFatPct > 0
+                        ? '${latestMetric.bodyFatPct.toStringAsFixed(1)}%'
+                        : '—',
+                  ),
+                  _MiniMetric(
+                    label: 'Active',
+                    value: '${latestMetric.activeCaloriesKcal.round()} kcal',
+                  ),
+                  _MiniMetric(
+                    label: 'Steps',
+                    value: numFmt.format(latestMetric.steps),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+
+    final secondaryPane = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (layout.useTwoPane && activeAlerts.isNotEmpty) alertsColumn,
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(
+              child: Text(
+                _isViewingToday
+                    ? "Today's Meals"
+                    : 'Meals · ${dateFmt.format(store.selectedDate)}',
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${numFmt.format(daily.calories.round())} kcal',
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Card(
+          child: Column(
+            children: [
+              for (int i = 0; i < MealType.values.length; i++) ...[
+                _MealGroupRow(
+                  mealType: MealType.values[i],
+                  entries: store.selectedDayMeals
+                      .where((e) => e.mealType == MealType.values[i])
+                      .toList(),
+                  onAdd: () => widget.onOpenLog(MealType.values[i]),
+                  onDelete: store.deleteMeal,
+                ),
+                if (i < MealType.values.length - 1) const Divider(),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+
     final listView = ListView(
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 108),
+      padding: layout.pagePadding,
       children: [
         // Header
         Row(
@@ -138,9 +471,8 @@ class _TodayScreenState extends State<TodayScreen> {
             ),
           ],
         ),
-
         if (store.popupFallbackNeeded) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -162,321 +494,14 @@ class _TodayScreenState extends State<TodayScreen> {
             ),
           ),
         ],
-
-        // Active Macro Exceeded / Warning Alerts
-        if (activeAlerts.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          for (final alert in activeAlerts.take(2))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: alert.severity == 'exceeded'
-                      ? AppColors.dangerSoft
-                      : AppColors.warningAmber.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: (alert.severity == 'exceeded'
-                            ? AppColors.dangerRed
-                            : AppColors.warningAmber)
-                        .withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      alert.severity == 'exceeded'
-                          ? Icons.notifications_active_rounded
-                          : Icons.warning_amber_rounded,
-                      size: 18,
-                      color: alert.severity == 'exceeded'
-                          ? AppColors.dangerRed
-                          : AppColors.warningAmber,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        alert.message,
-                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Dismiss alert',
-                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                      onPressed: () => store.dismissAlert(alert),
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-
         const SizedBox(height: 10),
-
-        // Hero Calorie & Macro Card with Daily/Weekly Toggle
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
-            child: Column(
-              children: [
-                SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      Text(
-                        _showWeekly ? 'Weekly Budget' : 'Daily Intake',
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      SegmentedButton<bool>(
-                        style: const ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        segments: const [
-                          ButtonSegment(value: false, label: Text('Daily')),
-                          ButtonSegment(value: true, label: Text('Weekly')),
-                        ],
-                        selected: {_showWeekly},
-                        showSelectedIcon: false,
-                        onSelectionChanged: (s) =>
-                            setState(() => _showWeekly = s.first),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                CalorieRing(
-                  consumed: totals.calories,
-                  goal: calGoal,
-                  periodLabel: _showWeekly ? 'week' : 'today',
-                ),
-                const SizedBox(height: 20),
-                MacroProgressRow(
-                  label: 'Protein',
-                  consumed: totals.proteinG,
-                  goal: proGoal,
-                  color: AppColors.proteinBlue,
-                ),
-                const SizedBox(height: 12),
-                MacroProgressRow(
-                  label: 'Carbs',
-                  consumed: totals.carbsG,
-                  goal: carbGoal,
-                  color: AppColors.carbsAmber,
-                ),
-                const SizedBox(height: 12),
-                MacroProgressRow(
-                  label: 'Fat',
-                  consumed: totals.fatG,
-                  goal: fatGoal,
-                  color: AppColors.fatCoral,
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 12),
-
-        // 1-Tap Quick Actions Bar (48dp touch height)
-        Row(
-          children: [
-            Expanded(
-              child: _QuickActionTile(
-                icon: Icons.qr_code_scanner_rounded,
-                label: 'Barcode',
-                color: AppColors.emerald,
-                onTap: () => widget.onOpenBarcode(_defaultMealForNow()),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _QuickActionTile(
-                icon: Icons.camera_alt_outlined,
-                label: 'Meal Photo',
-                color: AppColors.proteinBlue,
-                onTap: () => widget.onOpenPhoto(_defaultMealForNow()),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _QuickActionTile(
-                icon: Icons.search_rounded,
-                label: 'SG FoodID',
-                color: AppColors.carbsAmber,
-                onTap: () => widget.onOpenLog(_defaultMealForNow()),
-              ),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 12),
-
-        // Water Intake Card
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(
-                            Icons.water_drop_rounded,
-                            size: 16,
-                            color: AppColors.proteinBlue,
-                          ),
-                          SizedBox(width: 6),
-                          Text(
-                            'Water Intake',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: AppColors.textSecondary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${(waterMl / 1000).toStringAsFixed(2)} / ${(waterGoalMl / 1000).toStringAsFixed(1)} L',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          for (int i = 0; i < 8; i++)
-                            Container(
-                              width: 8,
-                              height: 8,
-                              margin: const EdgeInsets.only(right: 6),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: i < waterDots
-                                    ? AppColors.proteinBlue
-                                    : AppColors.border,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (waterMl >= 250)
-                  IconButton(
-                    tooltip: 'Remove 250 ml',
-                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                    onPressed: () => store.addWater(-250),
-                    icon: const Icon(
-                      Icons.remove_rounded,
-                      color: AppColors.textSecondary,
-                      size: 20,
-                    ),
-                  ),
-                IconButton.filledTonal(
-                  tooltip: 'Add 250 ml water',
-                  onPressed: () => store.addWater(250),
-                  style: IconButton.styleFrom(
-                    backgroundColor: AppColors.surfaceElevated,
-                    foregroundColor: AppColors.textPrimary,
-                    minimumSize: const Size(48, 48),
-                  ),
-                  icon: const Icon(Icons.add_rounded),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // Compact Health Connect Body Comp Strip (when available)
-        if (latestMetric != null) ...[
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 14,
-                runSpacing: 8,
-                children: [
-                  _MiniMetric(
-                    label: 'Weight',
-                    value: '${latestMetric.weightKg.toStringAsFixed(1)} kg',
-                  ),
-                  _MiniMetric(
-                    label: 'Body Fat',
-                    value: latestMetric.bodyFatPct > 0
-                        ? '${latestMetric.bodyFatPct.toStringAsFixed(1)}%'
-                        : '—',
-                  ),
-                  _MiniMetric(
-                    label: 'Active',
-                    value: '${latestMetric.activeCaloriesKcal.round()} kcal',
-                  ),
-                  _MiniMetric(
-                    label: 'Steps',
-                    value: numFmt.format(latestMetric.steps),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-
-        const SizedBox(height: 20),
-
-        // Meals Section
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              _isViewingToday
-                  ? "Today's Meals"
-                  : 'Meals · ${dateFmt.format(store.selectedDate)}',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-            ),
-            Text(
-              '${numFmt.format(daily.calories.round())} kcal',
-              style: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Card(
-          child: Column(
-            children: [
-              for (int i = 0; i < MealType.values.length; i++) ...[
-                _MealGroupRow(
-                  mealType: MealType.values[i],
-                  entries: store.selectedDayMeals
-                      .where((e) => e.mealType == MealType.values[i])
-                      .toList(),
-                  onAdd: () => widget.onOpenLog(MealType.values[i]),
-                  onDelete: store.deleteMeal,
-                ),
-                if (i < MealType.values.length - 1) const Divider(),
-              ],
-            ],
-          ),
+        AdaptiveTwoPane(
+          info: layout,
+          primaryFlex: 11,
+          secondaryFlex: 10,
+          verticalSpacing: 20,
+          primary: primaryPane,
+          secondary: secondaryPane,
         ),
       ],
     );

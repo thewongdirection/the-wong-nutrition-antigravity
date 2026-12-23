@@ -23,6 +23,7 @@ This document describes the application structure, multi-platform configuration 
 │   │   ├── insights_screen.dart           # 7D/30D calorie bar chart, KPIs, weekly budget, Health Connect & weight chart
 │   │   └── profile_screen.dart            # Google account, fitness mode, daily/weekly goals, alerts, Claude/MCP token copy
 │   └── widgets/
+│       ├── adaptive_layout.dart           # WindowSizeClass, AdaptiveLayoutInfo (hinge/fold/tabletop), AdaptiveTwoPane
 │       ├── macro_charts.dart              # CalorieRing, MacroProgressRow, CalorieBarChart, WeightSparklineChart
 │       ├── barcode_scanner_sheet.dart     # MobileScanner camera + manual EAN/UPC lookup + sample barcodes
 │       └── meal_photo_sheet.dart          # ImagePicker capture/upload + 1-tap HPB SG FoodID match
@@ -39,7 +40,7 @@ This document describes the application structure, multi-platform configuration 
 ### Multi-Platform Firebase & OS Configuration
 
 - **Firebase Selection (`lib/firebase/firebase_config.dart`)**: `AppFirebaseConfig.currentPlatform` selects `AppFirebaseConfig.web`, `AppFirebaseConfig.android`, or `AppFirebaseConfig.ios` (`iosBundleId: 'com.thewongnutrition.theWongNutrition'`), all targeting project `universal-sunspot-1m2sj` and named Firestore database `the-wong-nutrition-db`.
-- **Android (`android/app/build.gradle.kts`, `AndroidManifest.xml`)**: Targets Android API 36 (`compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`, Java 17, Android 15/16+ compatible) with `android:allowBackup="false"`, `android:usesCleartextTraffic="false"`, and `MainActivity : FlutterFragmentActivity()`.
+- **Android (`android/app/build.gradle.kts`, `AndroidManifest.xml`)**: Targets Android API 36 (`compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`, Java 17, Android 15/16+ compatible) with `android:allowBackup="false"`, `android:usesCleartextTraffic="false"`, `android:resizeableActivity="true"`, full `configChanges` for seamless fold/unfold & rotation, and `MainActivity : FlutterFragmentActivity()`.
 - **iOS (`ios/Runner.xcodeproj/project.pbxproj`, `ios/Runner/Info.plist`, `ios/Runner/GoogleService-Info.plist`)**: Targets iOS 17 & 18 (`IPHONEOS_DEPLOYMENT_TARGET = 17.0`, `PRODUCT_BUNDLE_IDENTIFIER = com.thewongnutrition.theWongNutrition`) with `UIApplicationSceneManifest` (`SceneDelegate`), `GoogleService-Info.plist`, and required privacy usage strings (`NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`, `NSHealthShareUsageDescription`).
 
 ### Client State & Real-Time Sync
@@ -50,7 +51,43 @@ This document describes the application structure, multi-platform configuration 
 - Supports offline/in-memory execution in tests via `NutritionStore(enableFirebase: false)`.
 - Any write action (`logFood`, `addWater`, `saveProfile`, `saveBodyMetric`, `syncHealthConnect`, `saveCustomFood`) invokes `_ensureAuthenticatedForWrite()` when Firebase is enabled, prompting Google Sign-In if signed out.
 
-## 2. Cloud Firestore Schema (6 Collections)
+## 2. Adaptive Layout, Orientation & Foldable Architecture
+
+The app implements Material Design 3 canonical adaptive layouts for `20:9` phones, `3:4` tablets, landscape orientations, expanded desktops, and dual-screen/soft-fold foldables (see [docs/STORYBOARD.md](STORYBOARD.md) for visual mockups and full breakpoint table).
+
+### Breakpoints, Hinge Geometry & `AdaptiveTwoPane` (`lib/widgets/adaptive_layout.dart`)
+
+- **`WindowSizeClass`**:
+  - `compact`: width `< 600dp` (portrait phones and foldable cover screens)
+  - `medium`: `600dp <= width < 840dp` (landscape phones, unfolded foldables, `3:4` portrait tablets)
+  - `expanded`: width `>= 840dp` (large unfolded foldables, landscape tablets, desktops)
+- **`AdaptiveLayoutInfo.of(context)`**:
+  - Inspects `MediaQuery.of(context).displayFeatures` for `DisplayFeatureType.hinge` and `DisplayFeatureType.fold`:
+    - **Vertical hinge / fold** (`b.height > b.width && b.left > 0 && b.right < size.width`) is captured as `hingeBounds`.
+    - **Tabletop posture** (`b.width > b.height && state == DisplayFeatureState.postureHalfOpened`) sets `isTabletopPosture = true`.
+  - **Navigation & Content Width**: `useNavigationRail` activates at `medium` (`>= 600dp`); `useExtendedRail` activates only when `size.width >= 1040 && hingeBounds == null` (`railWidth` is `0dp` on compact, `81dp` collapsed, `256dp` extended; `contentWidth = max(0, width - railWidth)`).
+  - **Two-Pane Threshold**: `useTwoPane` is enabled when `(hingeBounds != null && size.width >= 640) || contentWidth >= 640`, preventing cramped two-pane layouts on `660×360` medium landscape phones (`contentWidth = 579dp`).
+  - **Crease & Physical Hinge Buffer (`paneGap`)**: When `hingeBounds != null`, reserves `max(hingeBounds.width, 24.0).clamp(24.0, 48.0)` so both wide physical hinges (e.g., `28dp`) and zero-width soft folds (Galaxy Z Fold / Pixel Fold) always receive at least a `24dp` crease buffer. Without a vertical hinge, `paneGap` is `20dp` (`expanded`) or `16dp` (`medium`).
+- **`AdaptiveTwoPane`**:
+  - When `!info.useTwoPane`, stacks `primary` and `secondary` vertically (centered in a `640dp` max-width column when `useNavigationRail` is active).
+  - When `info.useTwoPane` and a vertical `hingeBounds` sits inside the `1120dp` content canvas with at least `200dp` available on each side, computes exact `leftWidth` and `rightWidth` around `hinge.center.dx` so neither pane crosses the physical fold. Otherwise falls back to a proportional `Row` using `primaryFlex` / `secondaryFlex`.
+  - Used across all four screens: `TodayScreen` (`11:10`), `LogMealScreen` (`5:6`, `fillHeight: true` with independent scrollable panes), `InsightsScreen` (`1:1`), and `ProfileScreen` (`1:1`).
+
+### Adaptive Navigation Shell & Modal Ergonomics (`lib/main.dart`)
+
+- **Compact (`< 600dp`)**: Bottom M3 `NavigationBar` (`68dp`) with a `FloatingActionButton` on **Today** and **Insights**.
+- **Medium / Expanded (`>= 600dp`)**: Transitions seamlessly to a left `NavigationRail`:
+  - Wrapped in `LayoutBuilder` → `SingleChildScrollView` → `ConstrainedBox(minHeight)` → `IntrinsicHeight` so short `360dp` landscape viewports remain scrollable without vertical overflow.
+  - Collapsed rail renders a top `FloatingActionButton`; extended rail (`>= 1040dp`, no vertical hinge) renders a `FilledButton.icon` (`Quick Log`).
+  - **Content-Scoped `Scaffold`**: The `NavigationRail` sits beside an `Expanded(child: Scaffold(...))` hosting the `1120dp` centered canvas so `SnackBar` notifications stay scoped to the content pane and never cover rail destinations.
+- **Responsive Modal Bottom Sheets**: `BarcodeScannerSheet`, `MealPhotoSheet`, and the scrollable `Quick Log` menu set `isScrollControlled: true` and `constraints: BoxConstraints(maxWidth: 560)` so modals stay centered and ergonomic on tablets, desktops, and short landscape screens.
+
+### Android Multi-Window & Fold Continuity (`android/app/src/main/AndroidManifest.xml`)
+
+- Declares `android:resizeableActivity="true"` on both `<application>` and `.MainActivity`.
+- Handles `orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode` in `android:configChanges` so live fold/unfold transitions (e.g., `340×800` cover → `720×840` unfolded) and orientation rotations preserve active tab and UI state without restarting the Activity.
+
+## 3. Cloud Firestore Schema (6 Collections)
 
 All six collections are top-level, strictly private per-user documents validated by `firestore.rules` and defined in `firebase-blueprint.json`. Every collection binds document IDs to the authenticated caller's `uid` so cross-user document ID squatting is impossible.
 
@@ -75,7 +112,7 @@ All six collections are top-level, strictly private per-user documents validated
 - **`customFoods`**: `source` ∈ `['sg_food_id', 'open_food_facts', 'custom']`; `servingGrams` 0–5000; `calories` 0–10000; macros match `mealEntries` bounds.
 - **`macroAlerts`**: `scope` ∈ `['daily', 'weekly', 'reminder']`; `nutrient` ∈ `['calories', 'protein', 'carbs', 'fat', 'water']`; `severity` ∈ `['warning', 'exceeded', 'reminder']`; `message` 1–240 chars; `currentValue`/`targetValue` 0–100000.
 
-## 3. Google Health Connect Data Flow & Adaptive Goal Calculation
+## 4. Google Health Connect Data Flow & Adaptive Goal Calculation
 
 ### Android Setup & Read Flow (`lib/services/health_connect_service.dart`)
 
@@ -120,7 +157,7 @@ When `profile.healthConnectAutoAdapt` is `true`, `NutritionStore.saveBodyMetric(
 | Body Recomp (`recomp`) | `-150` | `2.3` |
 | Lean Bulk (`lean_bulk`) | `+250` | `2.0` |
 
-## 4. Daily & Weekly Macro Alert Pipeline
+## 5. Daily & Weekly Macro Alert Pipeline
 
 After every `NutritionStore.logFood()` call:
 
@@ -132,7 +169,7 @@ After every `NutritionStore.logFood()` call:
 4. **Deterministic Deduplication**: Alert IDs are `{ownerId}_alert_{scope}_{nutrient}_{severity}_{periodKey}`, where `periodKey` is `dateKey` for daily alerts and the Monday `weekStartKey` for weekly alerts—preventing duplicate alerts within the same day or Monday–Sunday week.
 5. **Delivery & Sync**: New alerts are dispatched via `NotificationService.showMacroAlert()` on Android channel `macro_alerts` (`Importance.high`, skipped on Web) and written to `macroAlerts/{alertId}`, surfacing as dismissible banners on `TodayScreen` and a count badge on the **Today** navigation tab.
 
-## 5. Unified Food Database Search & Proxy Architecture
+## 6. Unified Food Database Search & Proxy Architecture
 
 ```text
 Flutter Client (FoodDatabaseService)
@@ -156,7 +193,7 @@ Flutter Client (FoodDatabaseService)
   4. `parseOpenFoodFactsProduct()` prefers `_serving` nutriments when `energy-kcal_serving` is present and falls back to `_100g` (converting kJ via `/ 4.184` and sodium g → mg via `× 1000`).
   5. Logging a scanned item auto-caches it into `customFoods/{uid}_bc_{barcode}` (skipped if already cached).
 
-## 6. Hosted MCP JSON-RPC 2.0 & AI REST Server (`server.js`)
+## 7. Hosted MCP JSON-RPC 2.0 & AI REST Server (`server.js`)
 
 `server.js` serves the Flutter Web SPA from `build/web/`, proxies Open Food Facts requests, and exposes rate-limited, authenticated AI endpoints backed by `firebase-admin` (`getAuth` + `getFirestore(app, cfg.firestoreDatabaseId)`).
 

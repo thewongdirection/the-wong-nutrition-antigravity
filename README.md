@@ -5,8 +5,9 @@ Minimalist dark-mode Material 3 nutrition, hydration, body composition, and Goog
 ## Features
 
 - **Dark Mode Material 3 UI**: Deep obsidian palette (`#0B0D10` background, `#151921` surface, `#34D399` emerald accent) with Plus Jakarta Sans typography, animated calorie ring, macro progress bars, 7D/30D calorie bar chart, and weight sparkline across four tabs (**Today**, **Log**, **Insights**, **Profile**) plus a quick-log FAB.
+- **Foldable, Orientation & Tablet Support**: Canonical Material Design 3 adaptive layouts (`lib/widgets/adaptive_layout.dart`) supporting `20:9` phones (portrait & landscape), `3:4` and expanded tablets/desktops, physical-hinge foldables (`28dp` hinge alignment), soft-fold devices (Galaxy Z Fold / Pixel Fold `24dp` crease buffer), half-opened tabletop posture detection, and seamless live fold/unfold state preservation (`NavigationBar` → scrollable `NavigationRail` → extended `NavigationRail` + `AdaptiveTwoPane`).
 - **Cross-Platform Mobile & Web**:
-  - **Android (API 26–36, Android 15/16+ compatible)**: Native Health Connect sync, camera barcode scanning, meal photo capture, and local notifications with least-privilege manifest permissions (`allowBackup="false"`, `usesCleartextTraffic="false"`).
+  - **Android (API 26–36, Android 15/16+ compatible)**: Native Health Connect sync, camera barcode scanning, meal photo capture, local notifications, `resizeableActivity="true"` fold/rotation continuity, and least-privilege manifest permissions (`allowBackup="false"`, `usesCleartextTraffic="false"`).
   - **iOS (iOS 17 & 18)**: Configured with `IPHONEOS_DEPLOYMENT_TARGET = 17.0`, `GoogleService-Info.plist`, `AppFirebaseConfig.ios`, and `Info.plist` privacy usage strings (`NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`, `NSHealthShareUsageDescription`).
   - **Web Companion**: Flutter Web SPA served by `server.js` alongside the Open Food Facts CORS proxy and Claude/MCP API.
 - **Google Account Cloud Sync**: Sign in with Google via Firebase Auth (`signInWithPopup` on Web, `signInWithProvider` on mobile) with real-time owner-scoped Cloud Firestore sync across devices (`the-wong-nutrition-db`).
@@ -98,23 +99,27 @@ flutter build ios --release --no-codesign
 
 ## Testing & Analysis
 
-Run static analysis and all Flutter unit/widget tests:
+All **35 automated tests** (27 Flutter + 8 Node.js) pass with `0` analyzer issues (see [docs/TEST_REPORT.md](docs/TEST_REPORT.md)).
+
+Run static analysis and all Flutter unit/widget/adaptive tests:
 
 ```bash
 flutter analyze
-flutter test
+flutter test --reporter expanded
 ```
 
 Test suites under `test/`:
 
-- `test/nutrition_models_and_security_test.dart` — `InputSanitizer` validation, bounds clamping, photo URL allowlist, and model serialization matching `firestore.rules`
-- `test/health_connect_and_alerts_test.dart` — `FitnessGoalCalculator` adaptive goal math and `MacroAlertEvaluator` warning/exceeded alert generation & deduplication
-- `test/sg_food_id_and_food_db_test.dart` — HPB SG FoodID catalog, CSV formula-injection & row-cap safety, SSRF barcode blocking, cache hit, and Open Food Facts v2 parsing
-- `test/widget_test.dart` — End-to-end UI smoke test covering Today, Daily/Weekly toggle, Water, SG FoodID logging, Exceeded Alert banner, Insights, and Profile
+- `test/nutrition_models_and_security_test.dart` (8 tests) — `InputSanitizer` validation, bounds clamping, photo URL allowlist, and model serialization matching `firestore.rules`
+- `test/health_connect_and_alerts_test.dart` (4 tests) — `FitnessGoalCalculator` adaptive goal math and `MacroAlertEvaluator` warning/exceeded alert generation & deduplication
+- `test/sg_food_id_and_food_db_test.dart` (6 tests) — HPB SG FoodID catalog, CSV formula-injection & row-cap safety, SSRF barcode blocking, cache hit, and Open Food Facts v2 parsing
+- `test/widget_test.dart` (1 test) — End-to-end 360dp UI smoke test covering Today, Daily/Weekly toggle, Water, SG FoodID logging, Exceeded Alert banner, Insights, and Profile
+- `test/adaptive_foldable_test.dart` (8 tests) — Foldable cover (`340×800`), medium & wide landscape (`660×360`, `800×360`), physical 28dp hinge (`720×840`), soft-fold 24dp crease (`840×880`), live fold/unfold state preservation, tabletop posture (`760×720`), and expanded tablet/desktop (`1280×800`)
 
-Run the Node.js server security and MCP test suite:
+Run the Node.js syntax check and server security/MCP test suite (8 tests):
 
 ```bash
+node --check server.js
 node --test test/server_security_test.mjs
 ```
 
@@ -153,8 +158,12 @@ node --test test/server_security_test.mjs
 
 ## Documentation
 
-- [Architecture Guide](docs/ARCHITECTURE.md) — App structure, multi-platform configuration (Android API 36, iOS 17/18, Web), Firestore schema (6 collections with UID-prefixed doc IDs), Health Connect data flow & adaptive goal calculation, unified food search/proxy architecture, and MCP JSON-RPC spec.
+- [Multi-Device UI Storyboard](docs/STORYBOARD.md) — Regenerated screen mockups (`docs/mockups/`) across `20:9` phones, foldables (cover, physical hinge, soft fold), and `3:4` tablets, plus the canonical M3 adaptive breakpoint matrix.
+- [Architecture Guide](docs/ARCHITECTURE.md) — App structure, adaptive foldable/orientation architecture, multi-platform configuration (Android API 36, iOS 17/18, Web), Firestore schema (6 collections), Health Connect data flow, unified food search/proxy, and MCP JSON-RPC spec.
 - [Security Guide](docs/SECURITY.md) — Auth & hardened `firestore.rules`, Android/iOS hardening, server-side `verifyIdToken(token, true)`, rate limiting, HSTS & `Permissions-Policy`, `InputSanitizer`, CSV formula-injection defense, `photoDataUrl` allowlist/cap, SSRF & raw dot-segment validation, and Health Connect read-only consent.
+- [Test Cases & Verification Report](docs/TEST_REPORT.md) — Full 35/35 automated test matrix and independent subagent review approvals.
+
+> **Standing UI Storyboard Update Policy:** Whenever the UI is updated in a significant way, regenerate the multi-device screen mockups (`docs/mockups/`) and update `docs/STORYBOARD.md` (and storyboard artifacts) as part of the same PR before merging.
 
 ## Data Attribution
 
