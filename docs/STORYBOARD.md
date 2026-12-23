@@ -61,3 +61,12 @@ Implemented in `lib/widgets/adaptive_layout.dart` (`WindowSizeClass`, `AdaptiveL
 > **Two-pane pairing (`1:1` flex):** Primary pane contains Google Account Cloud Sync, Fitness Goal Mode + Health Connect Auto-Adapt, and Daily/Weekly Macro Target grids; secondary pane contains Notifications & Exceeded Alerts, AI Connection (Claude & MCP) short-lived token export, and HPB SG FoodID / Open Food Facts attribution.
 
 ![Profile, Daily/Weekly Targets, Exceeded Alerts & Claude MCP across Foldable Cover, Unfolded Foldable & 3:4 Tablet](mockups/mockup_adaptive_profile.png)
+
+---
+
+### Slide 5: Direct Rear Camera Viewfinder & Automatic AI Meal Vision (`MealPhotoSheet` + `web_camera_bridge`)
+
+> **Devices shown:** 20:9 Phone (`360×800`), Unfolded Foldable (`720×840`), and 3:4 Tablet (`768×1024`).  
+> **Capture & Vision flow:** Launches a full-screen dark-mode rear camera viewfinder (`getUserMedia` with `facingMode: environment`, plate reticle, Flip toggle, `72dp` emerald shutter on Web/PWA; native rear shutter via `ImagePicker` on Android/iOS), then automatically runs 3-tier AI meal identification (`POST /api/food/analyze-photo` → optional session-only Gemini Vision key → offline pixel + HPB SG FoodID visual matcher) to display confidence badge, itemized dish/ingredient calorie breakdown, editable macros, and 1-tap meal logging inside the `560dp`-constrained sheet.
+
+![Direct Rear Camera Viewfinder & Automatic AI Meal Vision across 20:9 Phone, Unfolded Foldable, and 3:4 Tablet](mockups/mockup_adaptive_meal_vision.png)

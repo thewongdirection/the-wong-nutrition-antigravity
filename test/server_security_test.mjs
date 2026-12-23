@@ -157,4 +157,73 @@ test('server.js health, MCP AI connection & cybersecurity controls', async (t) =
     const body = await res.json();
     assert.deepEqual(body.products, []);
   });
+
+  await t.test('/api/food/analyze-photo enforces POST, JSON object, MIME allowlist, magic bytes, size cap & safe fallback', async () => {
+    const getRes = await fetch(`${BASE}/api/food/analyze-photo`, { method: 'GET' });
+    assert.equal(getRes.status, 405);
+
+    const nullBody = await fetch(`${BASE}/api/food/analyze-photo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: 'null',
+    });
+    assert.equal(nullBody.status, 400);
+
+    const badMime = await fetch(`${BASE}/api/food/analyze-photo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mimeType: 'image/svg+xml',
+        imageBase64: Buffer.from('<svg onload=alert(1)>').toString('base64'),
+      }),
+    });
+    assert.equal(badMime.status, 400);
+
+    const badBase64 = await fetch(`${BASE}/api/food/analyze-photo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mimeType: 'image/jpeg',
+        imageBase64: 'not valid base64 !!! <script>',
+      }),
+    });
+    assert.equal(badBase64.status, 400);
+
+    const spoofedMagic = await fetch(`${BASE}/api/food/analyze-photo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mimeType: 'image/jpeg',
+        imageBase64: Buffer.from('not-actually-a-jpeg-file-bytes').toString('base64'),
+      }),
+    });
+    assert.equal(spoofedMagic.status, 400);
+
+    const oversized = await fetch(`${BASE}/api/food/analyze-photo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mimeType: 'image/jpeg',
+        imageBase64: 'A'.repeat(2_200_000),
+      }),
+    });
+    assert.equal(oversized.status, 413);
+
+    const validJpegBytes = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00,
+    ]);
+    const validUnconfigured = await fetch(`${BASE}/api/food/analyze-photo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mimeType: 'image/jpeg',
+        mealType: 'lunch',
+        imageBase64: validJpegBytes.toString('base64'),
+      }),
+    });
+    assert.equal(validUnconfigured.status, 200);
+    const body = await validUnconfigured.json();
+    assert.equal(body.analyzer, 'unavailable');
+    assert.equal(body.configured, false);
+  });
 });

@@ -15,6 +15,8 @@ This document describes the application structure, multi-platform configuration 
 │   ├── services/
 │   │   ├── nutrition_store.dart           # ChangeNotifier state store & real-time Firestore sync (6 listeners)
 │   │   ├── food_database_service.dart     # Local search, Open Food Facts search/barcode lookup & parser
+│   │   ├── meal_photo_analyzer.dart       # 3-tier automatic AI meal photo analysis & VisualPlateSignature matcher
+│   │   ├── web_camera_bridge.dart         # Conditional JS-interop bridge (web_camera_bridge_web.dart / _stub.dart)
 │   │   ├── health_connect_service.dart    # Android Health Connect read sync & FitnessGoalCalculator
 │   │   └── notification_service.dart      # MacroAlertEvaluator & flutter_local_notifications dispatcher
 │   ├── screens/
@@ -26,21 +28,21 @@ This document describes the application structure, multi-platform configuration 
 │       ├── adaptive_layout.dart           # WindowSizeClass, AdaptiveLayoutInfo (hinge/fold/tabletop), AdaptiveTwoPane
 │       ├── macro_charts.dart              # CalorieRing, MacroProgressRow, CalorieBarChart, WeightSparklineChart
 │       ├── barcode_scanner_sheet.dart     # MobileScanner camera + manual EAN/UPC lookup + sample barcodes
-│       └── meal_photo_sheet.dart          # ImagePicker capture/upload + 1-tap HPB SG FoodID match
-├── server.js                              # Node.js static web host, Open Food Facts CORS proxy, MCP & AI REST API
+│       └── meal_photo_sheet.dart          # Direct rear camera capture + automatic AI vision breakdown & SG FoodID match
+├── server.js                              # Node.js static web host, Open Food Facts proxy, AI Vision endpoint, MCP & AI REST API
 ├── firestore.rules                        # Owner-scoped Cloud Firestore security & strict schema validation rules
 ├── firebase-blueprint.json                # Declarative entity schema for all 6 Firestore collections
 ├── firebase-applet-config.json            # Firebase projectId & firestoreDatabaseId config loaded by server.js
-├── android/                               # Android API 26–36 (compileSdk/targetSdk 36, FlutterFragmentActivity, least-privilege manifest)
+├── android/                               # Android API 26–36 (compileSdk 37, targetSdk 36, FlutterFragmentActivity, least-privilege manifest)
 ├── ios/                                   # iOS 17 & 18 (IPHONEOS_DEPLOYMENT_TARGET 17.0, Info.plist privacy keys, GoogleService-Info.plist)
-├── web/                                   # Web shell (index.html with 127.0.0.1 -> localhost normalization, manifest.json)
-└── test/                                  # Flutter unit/widget tests & Node.js server security tests
+├── web/                                   # Web shell (index.html with localhost normalization + __wongCaptureCameraPhoto viewfinder)
+└── test/                                  # Flutter unit/widget/adaptive/vision tests & Node.js server security tests
 ```
 
 ### Multi-Platform Firebase & OS Configuration
 
 - **Firebase Selection (`lib/firebase/firebase_config.dart`)**: `AppFirebaseConfig.currentPlatform` selects `AppFirebaseConfig.web`, `AppFirebaseConfig.android`, or `AppFirebaseConfig.ios` (`iosBundleId: 'com.thewongnutrition.theWongNutrition'`), all targeting project `universal-sunspot-1m2sj` and named Firestore database `the-wong-nutrition-db`.
-- **Android (`android/app/build.gradle.kts`, `AndroidManifest.xml`)**: Targets Android API 36 (`compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`, Java 17, Android 15/16+ compatible) with `android:allowBackup="false"`, `android:usesCleartextTraffic="false"`, `android:resizeableActivity="true"`, full `configChanges` for seamless fold/unfold & rotation, and `MainActivity : FlutterFragmentActivity()`.
+- **Android (`android/app/build.gradle.kts`, `AndroidManifest.xml`)**: Compiles against API 37 and targets API 36 (`compileSdk = 37`, `targetSdk = 36`, `minSdk = 26`, Java 17, Android 15/16+ compatible) with `android:allowBackup="false"`, `android:usesCleartextTraffic="false"`, `android:resizeableActivity="true"`, `<uses-feature android:name="android.hardware.camera" android:required="false" />`, `<queries>` intent for `android.media.action.IMAGE_CAPTURE`, full `configChanges` for seamless fold/unfold & rotation, and `MainActivity : FlutterFragmentActivity()`.
 - **iOS (`ios/Runner.xcodeproj/project.pbxproj`, `ios/Runner/Info.plist`, `ios/Runner/GoogleService-Info.plist`)**: Targets iOS 17 & 18 (`IPHONEOS_DEPLOYMENT_TARGET = 17.0`, `PRODUCT_BUNDLE_IDENTIFIER = com.thewongnutrition.theWongNutrition`) with `UIApplicationSceneManifest` (`SceneDelegate`), `GoogleService-Info.plist`, and required privacy usage strings (`NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`, `NSHealthShareUsageDescription`).
 
 ### Client State & Real-Time Sync
@@ -193,9 +195,39 @@ Flutter Client (FoodDatabaseService)
   4. `parseOpenFoodFactsProduct()` prefers `_serving` nutriments when `energy-kcal_serving` is present and falls back to `_100g` (converting kJ via `/ 4.184` and sodium g → mg via `× 1000`).
   5. Logging a scanned item auto-caches it into `customFoods/{uid}_bc_{barcode}` (skipped if already cached).
 
-## 7. Hosted MCP JSON-RPC 2.0 & AI REST Server (`server.js`)
+## 7. Direct Camera Capture & Automatic AI Meal Photo Analysis
 
-`server.js` serves the Flutter Web SPA from `build/web/`, proxies Open Food Facts requests, and exposes rate-limited, authenticated AI endpoints backed by `firebase-admin` (`getAuth` + `getFirestore(app, cfg.firestoreDatabaseId)`).
+```text
+MealPhotoSheet ("Take Photo" / "Gallery")
+ ├── Web / PWA ──► web_camera_bridge.dart (dart.library.js_interop)
+ │                  └── web/index.html: window.__wongCaptureCameraPhoto()
+ │                       ├── Live rear getUserMedia viewfinder (1280×960, Flip, Shutter, Esc)
+ │                       │    └─► Dual canvas JPEGs: analysisBase64 (<=1024px) + thumbnailBase64 (<=380px)
+ │                       └── Fallback: hidden <input type="file" accept="image/*" capture="environment">
+ ├── Android / iOS ──► ImagePicker (CameraDevice.rear, max 1024×1024, quality 80)
+ │                      └─► Compact 320px thumbnail for Firestore sync (<=110 KB photoDataUrl)
+ │
+ └── MealPhotoAnalyzerService.analyzePhoto() (3-Tier Automatic Pipeline)
+      ├── Tier 1A: Hosted POST /api/food/analyze-photo (Gemini 2.5 Flash, Bearer token quota gate)
+      ├── Tier 1B: Optional in-memory user Gemini API key (x-goog-api-key header, cleared on sign-out)
+      └── Tier 2 : 100% offline VisualPlateSignature (48×48 RGBA pixel cues) + HPB SG FoodID ranker
+```
+
+### Web Live Viewfinder & Native Camera Bridge
+
+- **`lib/services/web_camera_bridge.dart` (+ `_web.dart` / `_stub.dart`)**: Uses conditional `dart.library.js_interop` imports so Web calls `window.__wongCaptureCameraPhoto()` while Android/iOS compile to a zero-overhead no-op stub and use native `ImagePicker` with `preferredCameraDevice: CameraDevice.rear`.
+- **`web/index.html` (`window.__wongCaptureCameraPhoto`)**: Renders a dark-mode `role="dialog"` rear-camera viewfinder (`facingMode: { ideal: 'environment' }`, `audio: false`) with dashed plate reticle, Flip toggle, `72×72` emerald shutter button, Escape/Cancel dismissal, monotonic `streamSeq` race-guard + track cleanup, and automatic fallback to `<input type="file" accept="image/*" capture="environment">` when `getUserMedia` is unavailable or denied. Outputs both a high-detail `analysisBase64` (`<= 1024px`, JPEG `0.82`) for AI vision and a compact `thumbnailBase64` (`<= 380px`, JPEG `0.55`) for cloud sync.
+- **Android Manifest Camera Support**: `AndroidManifest.xml` declares `<uses-feature android:name="android.hardware.camera" android:required="false" />` (so devices without cameras remain eligible) and `<intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>` under `<queries>` for Android 11+ package visibility.
+
+### 3-Tier Automatic Meal Photo Analyzer (`lib/services/meal_photo_analyzer.dart`)
+
+1. **Tier 1A — Hosted Cloud Vision (`POST /api/food/analyze-photo`)**: When `base64Image.length <= 1,950,000`, posts image bytes, normalized MIME type, `mealType`, and single-line filename `hint` (with Firebase `Authorization: Bearer <idToken>` when signed in; 18 s timeout). Returns structured dish name, serving label, confidence (`high`/`medium`/`low`), total macros, notes, and up to 10 itemized `AnalyzedMealComponent` entries, automatically enriched with matching HPB SG FoodID alternatives.
+2. **Tier 1B — Optional Session-Only Gemini Vision Key**: If the hosted endpoint is unconfigured/unavailable and the user entered an optional Gemini API key for the current session in **Profile**, calls `generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent` with the key in the `x-goog-api-key` header (20 s timeout). The key is held strictly in memory on `MealPhotoAnalyzerService`, cleared on sign-out and `dispose()`, and never written to Firestore.
+3. **Tier 2 — Offline On-Device Visual + HPB SG FoodID Matcher (`analyzeLocally`)**: Downsamples captured bytes to a `48×48` RGBA frame via `ui.instantiateImageCodec` to compute `VisualPlateSignature` ratios (`greenRatio`, `warmAmberRatio`, `redSpiceRatio`, `brightStarchRatio`, `darkRoastRatio`, `avgBrightness`), then ranks all 55 built-in HPB SG FoodID dishes using filename cues, meal-time priors, and color ratios to return the top match and 6 one-tap alternatives with zero network dependency.
+
+## 8. Hosted MCP JSON-RPC 2.0 & AI REST Server (`server.js`)
+
+`server.js` serves the Flutter Web SPA from `build/web/`, proxies Open Food Facts requests, hosts `/api/food/analyze-photo`, and exposes rate-limited, authenticated AI endpoints backed by `firebase-admin` (`getAuth` + `getFirestore(app, cfg.firestoreDatabaseId)`).
 
 ### Endpoints
 
@@ -208,6 +240,7 @@ Flutter Client (FoodDatabaseService)
 | `/api/ai/meals` | `GET` | Bearer | Equivalent to `list_meal_entries` (`?limit=1..50`) |
 | `/api/ai/body-metrics` | `GET` | Bearer | Equivalent to `get_body_composition` (`?limit=1..30`) |
 | `/api/ai/goals` | `GET` | Bearer | Equivalent to `get_macro_targets` |
+| `/api/food/analyze-photo` | `POST` | Bearer (when `GEMINI_API_KEY` set) | Gemini 2.5 Flash meal photo vision & itemized macro breakdown (max body: 2 MB) |
 | `/api/food/barcode/:code` | `GET`, `HEAD` | Public | Proxies Open Food Facts v2 product lookup |
 | `/api/food/search` | `GET`, `HEAD` | Public | Proxies Open Food Facts search (`?q=...&sg=1`) |
 
