@@ -60,15 +60,9 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
     super.initState();
     _mealType = widget.initialMealType;
     if (widget.initialPhotoBytes != null && widget.initialPhotoBytes!.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final thumbBytes = await _createCompactThumbnail(widget.initialPhotoBytes!);
-        if (!mounted) return;
-        await _acceptPhotoBytes(
-          analysisBytes: widget.initialPhotoBytes!,
-          thumbnailBytes: thumbBytes,
-          hint: widget.initialPhotoHint,
-        );
+        _ingestPhoto(widget.initialPhotoBytes!, hint: widget.initialPhotoHint);
       });
     }
   }
@@ -123,14 +117,7 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
       final fullBytes = await file.readAsBytes();
       if (fullBytes.isEmpty) return;
 
-      final analysisBytes = await _createAnalysisImage(fullBytes);
-      final thumbBytes = await _createCompactThumbnail(analysisBytes);
-      await _acceptPhotoBytes(
-        analysisBytes: analysisBytes,
-        thumbnailBytes: thumbBytes,
-        mimeType: 'image/jpeg',
-        hint: file.name,
-      );
+      await _ingestPhoto(fullBytes, hint: file.name);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -139,46 +126,78 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
     }
   }
 
-  /// Compresses raw multi-MB camera/gallery photos to a crisp 1024px JPEG (<= 550 KB)
-  /// so Gemini Vision uploads reliably and fast on mobile networks.
-  Future<Uint8List> _createAnalysisImage(Uint8List rawBytes) async {
-    final detectedMime = _detectImageMime(rawBytes);
-    if (kIsWeb) {
-      final webAnalysis = await compressWebImageToJpegThumbnail(
-        rawBytes,
-        mimeType: detectedMime,
-        maxRawBytes: ImageThumbnailCompressor.analysisMaxRawBytes,
-        startMaxDim: 1024,
-      );
-      if (webAnalysis != null && webAnalysis.isNotEmpty) {
-        return webAnalysis;
-      }
+  static const String _unreadablePhotoNotice =
+      'This photo could not be read, so it was not attached or analyzed. '
+      'Try another photo, or enter the meal by hand below.';
+
+  /// Re-encodes a raw camera, gallery or shared photo and takes it into the
+  /// form. Only re-encoded bytes are analyzed or attached, so a file that
+  /// cannot be re-encoded (and may still carry its metadata) goes nowhere.
+  Future<void> _ingestPhoto(Uint8List rawBytes, {String hint = ''}) async {
+    final analysisBytes = await _createAnalysisImage(rawBytes);
+    if (!mounted) return;
+    if (analysisBytes == null) {
+      _rejectUnreadablePhoto();
+      return;
     }
-    return ImageThumbnailCompressor.compressForAnalysis(
-      rawBytes,
-      maxRawBytes: ImageThumbnailCompressor.analysisMaxRawBytes,
+    final thumbBytes = await _createCompactThumbnail(analysisBytes);
+    await _acceptPhotoBytes(
+      analysisBytes: analysisBytes,
+      thumbnailBytes: thumbBytes ?? Uint8List(0),
+      hint: hint,
     );
   }
 
+  void _rejectUnreadablePhoto() {
+    _analysisSeq++;
+    setState(() {
+      _analysisBytes = null;
+      _photoBytes = null;
+      _photoDataUrl = '';
+      _photoHint = '';
+      _photoNotice = _unreadablePhotoNotice;
+      _analyzing = false;
+      _analysis = null;
+    });
+  }
+
+  /// Compresses raw multi-MB camera/gallery photos to a crisp 1024px JPEG (<= 550 KB)
+  /// so Gemini Vision uploads reliably and fast on mobile networks.
+  /// Null when the photo cannot be re-encoded.
+  Future<Uint8List?> _createAnalysisImage(Uint8List rawBytes) => _reencode(
+        rawBytes,
+        maxRawBytes: ImageThumbnailCompressor.analysisMaxRawBytes,
+        webStartMaxDim: 1024,
+        compress: ImageThumbnailCompressor.compressForAnalysis,
+      );
+
   /// Adaptively compresses any camera or gallery photo into a crisp EXIF-stripped JPEG
   /// thumbnail guaranteed <= 74 KB so cloud sync always succeeds cleanly.
-  Future<Uint8List> _createCompactThumbnail(Uint8List rawBytes) async {
-    final detectedMime = _detectImageMime(rawBytes);
-    if (kIsWeb) {
-      final webThumb = await compressWebImageToJpegThumbnail(
+  /// Null when the photo cannot be re-encoded.
+  Future<Uint8List?> _createCompactThumbnail(Uint8List rawBytes) => _reencode(
         rawBytes,
-        mimeType: detectedMime,
         maxRawBytes: ImageThumbnailCompressor.defaultMaxRawBytes,
-        startMaxDim: 520,
+        webStartMaxDim: 520,
+        compress: ImageThumbnailCompressor.compressToJpeg,
       );
-      if (webThumb != null && webThumb.isNotEmpty) {
-        return webThumb;
-      }
+
+  Future<Uint8List?> _reencode(
+    Uint8List rawBytes, {
+    required int maxRawBytes,
+    required int webStartMaxDim,
+    required Future<Uint8List> Function(Uint8List, {int maxRawBytes}) compress,
+  }) async {
+    if (kIsWeb) {
+      final webJpeg = await compressWebImageToJpegThumbnail(
+        rawBytes,
+        mimeType: _detectImageMime(rawBytes),
+        maxRawBytes: maxRawBytes,
+        startMaxDim: webStartMaxDim,
+      );
+      if (webJpeg != null && webJpeg.isNotEmpty) return webJpeg;
     }
-    return ImageThumbnailCompressor.compressToJpeg(
-      rawBytes,
-      maxRawBytes: ImageThumbnailCompressor.defaultMaxRawBytes,
-    );
+    final jpeg = await compress(rawBytes, maxRawBytes: maxRawBytes);
+    return ImageThumbnailCompressor.isReencoded(rawBytes, jpeg) ? jpeg : null;
   }
 
   Future<void> _acceptPhotoBytes({
@@ -196,11 +215,11 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
     setState(() {
       _analysisBytes = analysisBytes;
       _analysisMimeType = detectedAnalysisMime;
-      _photoBytes = thumbnailBytes;
+      _photoBytes = thumbnailBytes.isEmpty ? analysisBytes : thumbnailBytes;
       _photoDataUrl = safeUrl;
       _photoHint = hint;
       _photoNotice = safeUrl.isEmpty
-          ? 'High-res photo analyzed locally; thumbnail exceeded cloud cap (~80 KB), so nutrition macros will still sync.'
+          ? 'Photo analyzed, but its thumbnail could not be attached (unreadable or over the ~80 KB cloud cap). Nutrition macros will still sync.'
           : null;
     });
 
@@ -354,8 +373,11 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final liveKcal =
-        ((double.tryParse(_calCtrl.text) ?? 0) * _servings).round().clamp(0, 15000);
+    final liveKcal = InputSanitizer.clampInt(
+      InputSanitizer.clampDouble(double.tryParse(_calCtrl.text), 0, 10000) * _servings,
+      0,
+      15000,
+    );
 
     return SafeArea(
       top: false,
@@ -423,13 +445,6 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
                     ],
                   ),
                 ),
-                if (_photoNotice != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _photoNotice!,
-                    style: TextStyle(fontSize: 12, color: context.colors.warning),
-                  ),
-                ],
               ] else
                 Row(
                   children: [
@@ -461,6 +476,14 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
                     ),
                   ],
                 ),
+
+              if (_photoNotice != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _photoNotice!,
+                  style: TextStyle(fontSize: 12, color: context.colors.warning),
+                ),
+              ],
 
               // Automatic AI Meal Analysis Status & Breakdown Card
               if (_analyzing) ...[

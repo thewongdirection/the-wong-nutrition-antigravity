@@ -13,37 +13,42 @@ class ImageThumbnailCompressor {
   static const int analysisMaxRawBytes = 550000;
 
   /// Compresses [rawBytes] into a crisp EXIF-stripped JPEG thumbnail <= [maxRawBytes].
+  ///
+  /// Returns empty bytes when the input cannot be re-encoded. Input over the
+  /// 20 MB cap is handed back untouched without being decoded; check the
+  /// result with [isReencoded] before treating it as a safe JPEG.
   static Future<Uint8List> compressToJpeg(
     Uint8List rawBytes, {
     int maxRawBytes = defaultMaxRawBytes,
-  }) async {
-    if (rawBytes.isEmpty || rawBytes.length > 20 * 1024 * 1024) return rawBytes;
-    try {
-      final result = await compute(
-        _compressSync,
-        _CompressArgs(rawBytes, maxRawBytes, _thumbnailSteps),
-      );
-      return result.isNotEmpty ? result : rawBytes;
-    } catch (_) {
-      return rawBytes;
-    }
-  }
+  }) =>
+      _compress(rawBytes, maxRawBytes, _thumbnailSteps, inputCapBytes: 20 * 1024 * 1024);
 
   /// Compresses [rawBytes] into a high-detail `1024px` JPEG <= [maxRawBytes] for AI Vision.
   /// Guarantees large 3-12 MB phone gallery photos never exceed upload limits.
+  ///
+  /// Same contract as [compressToJpeg], with a 25 MB input cap.
   static Future<Uint8List> compressForAnalysis(
     Uint8List rawBytes, {
     int maxRawBytes = analysisMaxRawBytes,
+  }) =>
+      _compress(rawBytes, maxRawBytes, _analysisSteps, inputCapBytes: 25 * 1024 * 1024);
+
+  /// Whether [output] is a fresh metadata-free JPEG made from [input], rather
+  /// than nothing (undecodable input) or [input] itself (over the size cap).
+  static bool isReencoded(Uint8List input, Uint8List output) =>
+      output.isNotEmpty && !identical(output, input);
+
+  static Future<Uint8List> _compress(
+    Uint8List rawBytes,
+    int maxRawBytes,
+    List<(int, int)> steps, {
+    required int inputCapBytes,
   }) async {
-    if (rawBytes.isEmpty || rawBytes.length > 25 * 1024 * 1024) return rawBytes;
+    if (rawBytes.isEmpty || rawBytes.length > inputCapBytes) return rawBytes;
     try {
-      final result = await compute(
-        _compressSync,
-        _CompressArgs(rawBytes, maxRawBytes, _analysisSteps),
-      );
-      return result.isNotEmpty ? result : rawBytes;
+      return await compute(_compressSync, _CompressArgs(rawBytes, maxRawBytes, steps));
     } catch (_) {
-      return rawBytes;
+      return Uint8List(0);
     }
   }
 
@@ -66,10 +71,12 @@ class ImageThumbnailCompressor {
 
   static Uint8List _compressSync(_CompressArgs args) {
     final decoded = img.decodeImage(args.bytes);
-    if (decoded == null) return args.bytes;
+    if (decoded == null) return Uint8List(0);
 
-    final oriented = img.bakeOrientation(decoded);
-    Uint8List lastEncoded = args.bytes;
+    // The encoder writes the image's EXIF block back out, so drop it (GPS
+    // position, camera make) once the orientation has been baked in.
+    final oriented = img.bakeOrientation(decoded)..exif = img.ExifData();
+    var lastEncoded = Uint8List(0);
     for (final (maxDim, quality) in args.steps) {
       final img.Image candidate;
       if (oriented.width > maxDim || oriented.height > maxDim) {
