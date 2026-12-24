@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/nutrition_models.dart';
 import '../services/nutrition_store.dart';
+import '../theme/app_haptics.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive_layout.dart';
@@ -53,9 +54,15 @@ class _TodayScreenState extends State<TodayScreen> {
     final daily = store.selectedDayTotals;
     final weekly = store.currentWeekTotals;
     final totals = _showWeekly ? weekly : daily;
-    final calGoal = _showWeekly ? profile.weeklyCalorieGoal : profile.dailyCalorieGoal;
-    final proGoal = _showWeekly ? profile.weeklyProteinGoal : profile.dailyProteinGoal;
-    final carbGoal = _showWeekly ? profile.weeklyCarbsGoal : profile.dailyCarbsGoal;
+    final calGoal = _showWeekly
+        ? profile.weeklyCalorieGoal
+        : profile.dailyCalorieGoal;
+    final proGoal = _showWeekly
+        ? profile.weeklyProteinGoal
+        : profile.dailyProteinGoal;
+    final carbGoal = _showWeekly
+        ? profile.weeklyCarbsGoal
+        : profile.dailyCarbsGoal;
     final fatGoal = _showWeekly ? profile.weeklyFatGoal : profile.dailyFatGoal;
 
     final waterMl = store.selectedDayWaterMl;
@@ -76,17 +83,21 @@ class _TodayScreenState extends State<TodayScreen> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: alert.severity == 'exceeded'
                           ? context.colors.dangerSoft
                           : context.colors.warning.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: (alert.severity == 'exceeded'
-                                ? context.colors.danger
-                                : context.colors.warning)
-                            .withValues(alpha: 0.45),
+                        color:
+                            (alert.severity == 'exceeded'
+                                    ? context.colors.danger
+                                    : context.colors.warning)
+                                .withValues(alpha: 0.45),
                       ),
                     ),
                     child: Row(
@@ -104,12 +115,18 @@ class _TodayScreenState extends State<TodayScreen> {
                         Expanded(
                           child: Text(
                             alert.message,
-                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ),
                         IconButton(
                           tooltip: 'Dismiss alert',
-                          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
                           onPressed: () => store.dismissAlert(alert),
                           icon: const Icon(Icons.close_rounded, size: 18),
                         ),
@@ -119,6 +136,87 @@ class _TodayScreenState extends State<TodayScreen> {
                 ),
             ],
           );
+
+    final waterSummary = Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.water_drop_rounded,
+                size: 16,
+                color: context.colors.protein,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Water Intake',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: context.colors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '${(waterMl / 1000).toStringAsFixed(2)} / ${(waterGoalMl / 1000).toStringAsFixed(1)} L',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+          ),
+          const SizedBox(height: 8),
+          // One row that shrinks to fit a narrow pane instead of wrapping.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (int i = 0; i < 8; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: _WaterDrop(filled: i < waterDots),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final waterControls = <Widget>[
+      if (waterMl >= 250)
+        IconButton(
+          tooltip: 'Remove 250 ml',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: () => store.addWater(-250),
+          icon: Icon(
+            Icons.remove_rounded,
+            color: context.colors.textSecondary,
+            size: 20,
+          ),
+        ),
+      IconButton.filledTonal(
+        tooltip: 'Add 250 ml water',
+        onPressed: () {
+          AppHaptics.confirm();
+          store.addWater(250);
+        },
+        style: IconButton.styleFrom(
+          backgroundColor: context.colors.surfaceElevated,
+          foregroundColor: context.colors.textPrimary,
+          minimumSize: const Size(48, 48),
+        ),
+        icon: const Icon(Icons.add_rounded),
+      ),
+    ];
 
     final primaryPane = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -241,76 +339,16 @@ class _TodayScreenState extends State<TodayScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
             child: Row(
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.water_drop_rounded,
-                            size: 16,
-                            color: context.colors.protein,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Water Intake',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: context.colors.textSecondary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '${(waterMl / 1000).toStringAsFixed(2)} / ${(waterGoalMl / 1000).toStringAsFixed(1)} L',
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          for (int i = 0; i < 8; i++)
-                            _WaterDrop(filled: i < waterDots),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (waterMl >= 250)
-                  IconButton(
-                    tooltip: 'Remove 250 ml',
-                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                    onPressed: () => store.addWater(-250),
-                    icon: Icon(
-                      Icons.remove_rounded,
-                      color: context.colors.textSecondary,
-                      size: 20,
-                    ),
-                  ),
-                IconButton.filledTonal(
-                  tooltip: 'Add 250 ml water',
-                  onPressed: () => store.addWater(250),
-                  style: IconButton.styleFrom(
-                    backgroundColor: context.colors.surfaceElevated,
-                    foregroundColor: context.colors.textPrimary,
-                    minimumSize: const Size(48, 48),
-                  ),
-                  icon: const Icon(Icons.add_rounded),
-                ),
+                // On one-column screens the controls sit at the start, clear
+                // of the floating add button in the bottom corner.
+                if (layout.sizeClass == WindowSizeClass.compact) ...[
+                  ...waterControls,
+                  const SizedBox(width: 14),
+                  waterSummary,
+                ] else ...[
+                  waterSummary,
+                  ...waterControls,
+                ],
               ],
             ),
           ),
@@ -364,7 +402,10 @@ class _TodayScreenState extends State<TodayScreen> {
                     ? "Today's Meals"
                     : 'Meals · ${dateFmt.format(store.selectedDate)}',
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -441,7 +482,10 @@ class _TodayScreenState extends State<TodayScreen> {
               borderRadius: BorderRadius.circular(8),
               onTap: () => store.selectDate(DateTime.now()),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 10,
+                ),
                 child: Text(
                   dateFmt.format(store.selectedDate),
                   style: TextStyle(
@@ -478,16 +522,25 @@ class _TodayScreenState extends State<TodayScreen> {
             decoration: BoxDecoration(
               color: context.colors.surfaceElevated,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: context.colors.warning.withValues(alpha: 0.5)),
+              border: Border.all(
+                color: context.colors.warning.withValues(alpha: 0.5),
+              ),
             ),
             child: Row(
               children: [
-                Icon(Icons.open_in_new_rounded, color: context.colors.warning, size: 18),
+                Icon(
+                  Icons.open_in_new_rounded,
+                  color: context.colors.warning,
+                  size: 18,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     'Sign-in popups can be blocked inside embedded previews. Open the app URL directly in a browser tab to sign in with Google.',
-                    style: TextStyle(fontSize: 12.5, color: context.colors.textPrimary),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: context.colors.textPrimary,
+                    ),
                   ),
                 ),
               ],
@@ -531,8 +584,8 @@ class _SyncStatusPill extends StatelessWidget {
     final color = isSynced
         ? context.colors.accent
         : (store.syncStatus == SyncStatus.error
-            ? context.colors.danger
-            : context.colors.textSecondary);
+              ? context.colors.danger
+              : context.colors.textSecondary);
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
@@ -547,7 +600,9 @@ class _SyncStatusPill extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: isSynced ? context.colors.accentSoft : context.colors.surface,
+              color: isSynced
+                  ? context.colors.accentSoft
+                  : context.colors.surface,
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: isSynced
@@ -561,7 +616,9 @@ class _SyncStatusPill extends StatelessWidget {
                 Icon(
                   isSynced
                       ? Icons.cloud_done_outlined
-                      : (isSyncing ? Icons.sync_rounded : Icons.cloud_off_outlined),
+                      : (isSyncing
+                            ? Icons.sync_rounded
+                            : Icons.cloud_off_outlined),
                   size: 16,
                   color: color,
                 ),
@@ -571,7 +628,9 @@ class _SyncStatusPill extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
-                    color: isSynced ? context.colors.accent : context.colors.textPrimary,
+                    color: isSynced
+                        ? context.colors.accent
+                        : context.colors.textPrimary,
                   ),
                 ),
               ],
@@ -773,10 +832,7 @@ class _MealSection extends StatelessWidget {
                 ),
                 child: Text(
                   'Nothing logged yet. Tap to add.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: colors.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 13, color: colors.textSecondary),
                 ),
               ),
             ),

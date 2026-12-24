@@ -6,6 +6,7 @@ import 'screens/log_meal_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/today_screen.dart';
 import 'services/nutrition_store.dart';
+import 'theme/app_haptics.dart';
 import 'theme/app_theme.dart';
 import 'widgets/adaptive_layout.dart';
 import 'widgets/barcode_scanner_sheet.dart';
@@ -205,6 +206,12 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  void _selectTab(int index) {
+    if (index == _tabIndex) return;
+    AppHaptics.selection();
+    setState(() => _tabIndex = index);
+  }
+
   Widget _todayIcon({required bool selected, required int alertCount}) {
     return Badge(
       isLabelVisible: alertCount > 0,
@@ -284,8 +291,7 @@ class _AppShellState extends State<AppShell> {
                                     ? NavigationRailLabelType.none
                                     : NavigationRailLabelType.all,
                                 selectedIndex: _tabIndex,
-                                onDestinationSelected: (idx) =>
-                                    setState(() => _tabIndex = idx),
+                                onDestinationSelected: _selectTab,
                                 leading: Padding(
                                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
                                   child: layout.useExtendedRail
@@ -392,7 +398,7 @@ class _AppShellState extends State<AppShell> {
               backgroundColor: Colors.transparent,
               indicatorColor: context.colors.accentSoft,
               selectedIndex: _tabIndex,
-              onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+              onDestinationSelected: _selectTab,
               destinations: [
                 NavigationDestination(
                   icon: _todayIcon(selected: false, alertCount: alertBadgeCount),
