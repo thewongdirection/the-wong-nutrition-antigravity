@@ -609,9 +609,6 @@ class _InsightsScreenState extends State<InsightsScreen> {
               ],
             ),
             SegmentedButton<int>(
-              style: const ButtonStyle(
-                visualDensity: VisualDensity.compact,
-              ),
               segments: const [
                 ButtonSegment(value: 7, label: Text('7D')),
                 ButtonSegment(value: 30, label: Text('30D')),

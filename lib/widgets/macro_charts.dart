@@ -22,6 +22,9 @@ class CalorieRing extends StatelessWidget {
   final String periodLabel;
   final double size;
 
+  /// Keeps the text clear of the ring's stroke.
+  static const double _textInset = 22;
+
   @override
   Widget build(BuildContext context) {
     final safeGoal = goal <= 0 ? 2000 : goal;
@@ -49,47 +52,52 @@ class CalorieRing extends StatelessWidget {
               color: accentColor,
               trackColor: context.colors.border,
             ),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedCount(
-                    value: consumed,
-                    format: (shown) => fmt.format(shown.round()),
-                    style: TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.8,
-                      color: context.colors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'of ${fmt.format(safeGoal)} kcal',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: context.colors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: badgeBg,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      exceeded
-                          ? '+${fmt.format(remaining.abs())} over · $periodLabel'
-                          : '${fmt.format(remaining)} left · $periodLabel',
+            // Large system text is scaled down to stay inside the ring.
+            child: Padding(
+              padding: const EdgeInsets.all(_textInset),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedCount(
+                      value: consumed,
+                      format: (shown) => fmt.format(shown.round()),
                       style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: accentColor,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.8,
+                        color: context.colors.textPrimary,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      'of ${fmt.format(safeGoal)} kcal',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: context.colors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        exceeded
+                            ? '+${fmt.format(remaining.abs())} over · $periodLabel'
+                            : '${fmt.format(remaining)} left · $periodLabel',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: accentColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -220,6 +228,8 @@ class CalorieBarChart extends StatelessWidget {
   final List<({String dateKey, String label, double calories, double proteinG})> points;
   final int goalCalories;
 
+  static const double _labelFontSize = 11;
+
   @override
   Widget build(BuildContext context) {
     final maxVal = points.fold<double>(
@@ -232,7 +242,10 @@ class CalorieBarChart extends StatelessWidget {
       height: 150,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final chartHeight = constraints.maxHeight - 24;
+          // One line of label text at the current text size, under an 8 dp gap.
+          final labelHeight =
+              (MediaQuery.textScalerOf(context).scale(_labelFontSize) * 1.45).ceilToDouble();
+          final chartHeight = constraints.maxHeight - 8 - labelHeight;
           final goalTop = chartHeight * (1 - goalRatio);
           return Stack(
             children: [
@@ -272,13 +285,23 @@ class CalorieBarChart extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            Text(
-                              points.length <= 7 || i % 5 == 0 || i == points.length - 1
-                                  ? points[i].label
-                                  : '',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: context.colors.textSecondary,
+                            // In the 30-day view a column is narrower than its
+                            // label, so the label may spill sideways, not wrap.
+                            SizedBox(
+                              height: labelHeight,
+                              child: OverflowBox(
+                                maxWidth: double.infinity,
+                                child: Text(
+                                  points.length <= 7 || i % 5 == 0 || i == points.length - 1
+                                      ? points[i].label
+                                      : '',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: TextStyle(
+                                    fontSize: _labelFontSize,
+                                    color: context.colors.textSecondary,
+                                  ),
+                                ),
                               ),
                             ),
                           ],

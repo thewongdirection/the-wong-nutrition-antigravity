@@ -26,6 +26,7 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
   late MealType _mealType;
   double _servings = 1.0;
   bool _loading = false;
+  bool _saving = false;
   bool _cameraEnabled = !kIsWeb;
   bool _torchOn = false;
   String? _error;
@@ -79,15 +80,24 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
 
   Future<void> _logFoundItem() async {
     final item = _foundItem;
-    if (item == null) return;
-    final alerts = await widget.store.logFood(
-      food: item,
-      mealType: _mealType,
-      servings: _servings,
-      cacheFoodInLibrary: true,
-    );
-    if (!mounted) return;
-    Navigator.of(context).pop((alerts: alerts, mealType: _mealType));
+    if (item == null || _saving) return;
+    setState(() => _saving = true);
+    try {
+      final alerts = await widget.store.logFood(
+        food: item,
+        mealType: _mealType,
+        servings: _servings,
+        cacheFoodInLibrary: true,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop((alerts: alerts, mealType: _mealType));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save meal entry right now.')),
+      );
+    }
   }
 
   @override
@@ -374,16 +384,18 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                       Row(
                         children: [
                           OutlinedButton(
-                            onPressed: () => setState(() {
-                              _foundItem = null;
-                              _barcodeCtrl.clear();
-                            }),
+                            onPressed: _saving
+                                ? null
+                                : () => setState(() {
+                                      _foundItem = null;
+                                      _barcodeCtrl.clear();
+                                    }),
                             child: const Text('Scan Again'),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: FilledButton.icon(
-                              onPressed: _logFoundItem,
+                              onPressed: _saving ? null : _logFoundItem,
                               icon: const Icon(Icons.add_rounded),
                               label: Text(
                                 'Log ${(_foundItem!.calories * _servings).round()} kcal',

@@ -245,9 +245,6 @@ class _TodayScreenState extends State<TodayScreen> {
                         ),
                       ),
                       SegmentedButton<bool>(
-                        style: const ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                        ),
                         segments: const [
                           ButtonSegment(value: false, label: Text('Daily')),
                           ButtonSegment(value: true, label: Text('Weekly')),
