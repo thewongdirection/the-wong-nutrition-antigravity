@@ -78,7 +78,17 @@ class InputSanitizer {
     final stripped = input.replaceAll(_controlChars, '').trim();
     if (stripped.isEmpty) return fallback;
     if (stripped.length <= maxLength) return stripped;
-    return stripped.substring(0, maxLength);
+    return _truncate(stripped, maxLength);
+  }
+
+  /// Cuts [text] to at most [maxLength] UTF-16 code units. A cut that would
+  /// fall between the two halves of a surrogate pair (an emoji) drops the
+  /// whole character, so the result is always valid text.
+  static String _truncate(String text, int maxLength) {
+    if (maxLength <= 0) return '';
+    final lastKept = text.codeUnitAt(maxLength - 1);
+    final splitsSurrogatePair = lastKept >= 0xD800 && lastKept <= 0xDBFF;
+    return text.substring(0, splitsSurrogatePair ? maxLength - 1 : maxLength);
   }
 
   static String sanitizeBarcode(String? raw) {
@@ -322,6 +332,10 @@ class UserProfile {
         'updatedAt': InputSanitizer.cleanText(updatedAt, maxLength: 64),
       };
 
+  /// This profile with the documented bounds applied, exactly as a copy
+  /// read back from the cloud would be.
+  UserProfile sanitized() => UserProfile.fromMap(toMap());
+
   factory UserProfile.fromMap(Map<String, dynamic> map) {
     return UserProfile(
       ownerId: InputSanitizer.cleanText(map['ownerId'] as String?, maxLength: 128),
@@ -500,6 +514,10 @@ class MealEntry {
         'loggedAt': InputSanitizer.cleanText(loggedAt, maxLength: 64),
       };
 
+  /// This entry with the documented bounds applied, exactly as a copy read
+  /// back from the cloud would be.
+  MealEntry sanitized() => MealEntry.fromMap(id, toMap());
+
   factory MealEntry.fromMap(String id, Map<String, dynamic> map) {
     return MealEntry(
       id: id,
@@ -574,6 +592,10 @@ class BodyMetric {
         'source': source == 'health_connect' ? 'health_connect' : 'manual',
         'recordedAt': InputSanitizer.cleanText(recordedAt, maxLength: 64),
       };
+
+  /// This metric with the documented bounds applied, exactly as a copy read
+  /// back from the cloud would be.
+  BodyMetric sanitized() => BodyMetric.fromMap(id, toMap());
 
   factory BodyMetric.fromMap(String id, Map<String, dynamic> map) {
     return BodyMetric(

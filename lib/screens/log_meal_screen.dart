@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/sg_food_id_catalog.dart';
 import '../models/nutrition_models.dart';
+import '../services/food_database_service.dart';
 import '../services/nutrition_store.dart';
 import '../theme/app_haptics.dart';
 import '../theme/app_theme.dart';
@@ -39,6 +40,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
   bool _searchingRemote = false;
   double _sessionCalories = 0;
   Timer? _debounce;
+  int _searchSeq = 0;
 
   @override
   void initState() {
@@ -61,29 +63,37 @@ class _LogMealScreenState extends State<LogMealScreen> {
     super.dispose();
   }
 
+  bool get _filterExcludesLiveResults =>
+      _sourceFilter == FoodSource.sgFoodId || _sourceFilter == FoodSource.custom;
+
   void _onSearchChanged(String query) {
-    setState(() {});
     _debounce?.cancel();
-    if (query.trim().length < 2 ||
-        _sourceFilter == FoodSource.sgFoodId ||
-        _sourceFilter == FoodSource.custom) {
+    // Any answer still in flight belongs to an older query or filter.
+    final seq = ++_searchSeq;
+    if (query.trim().length < 2 || _filterExcludesLiveResults) {
       setState(() {
         _remoteResults = [];
         _searchingRemote = false;
       });
       return;
     }
+    setState(() {});
 
     _debounce = Timer(const Duration(milliseconds: 420), () async {
       if (!mounted) return;
       setState(() => _searchingRemote = true);
       final results = await widget.store.foodDb.searchOpenFoodFacts(query);
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       setState(() {
         _remoteResults = results;
         _searchingRemote = false;
       });
     });
+  }
+
+  void _selectSourceFilter(FoodSource? filter) {
+    setState(() => _sourceFilter = filter);
+    _onSearchChanged(_searchCtrl.text);
   }
 
   Future<void> _quickLog(FoodItem item, {double servings = 1.0}) async {
@@ -289,10 +299,10 @@ class _LogMealScreenState extends State<LogMealScreen> {
                           maxLength: 80,
                           fallback: '1 serving',
                         ),
-                        calories: double.tryParse(calCtrl.text) ?? 0,
-                        proteinG: double.tryParse(proCtrl.text) ?? 0,
-                        carbsG: double.tryParse(carbCtrl.text) ?? 0,
-                        fatG: double.tryParse(fatCtrl.text) ?? 0,
+                        calories: InputSanitizer.clampDouble(double.tryParse(calCtrl.text), 0, 10000),
+                        proteinG: InputSanitizer.clampDouble(double.tryParse(proCtrl.text), 0, 1000),
+                        carbsG: InputSanitizer.clampDouble(double.tryParse(carbCtrl.text), 0, 2000),
+                        fatG: InputSanitizer.clampDouble(double.tryParse(fatCtrl.text), 0, 1000),
                       );
                       Navigator.of(ctx).pop();
                       await widget.store.saveCustomFood(item);
@@ -398,9 +408,10 @@ class _LogMealScreenState extends State<LogMealScreen> {
       sourceFilter: _sourceFilter == FoodSource.openFoodFacts ? null : _sourceFilter,
     );
 
+    // Rows are keyed by id, and a saved product can come back in a live answer.
     final displayed = _sourceFilter == FoodSource.openFoodFacts
         ? _remoteResults
-        : [...localItems, ..._remoteResults];
+        : FoodDatabaseService.distinctById([...localItems, ..._remoteResults]);
 
     final controlsPane = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -483,31 +494,17 @@ class _LogMealScreenState extends State<LogMealScreen> {
           spacing: 8,
           runSpacing: 6,
           children: [
-            _SourceChip(
-              label: 'All Sources',
-              selected: _sourceFilter == null,
-              onTap: () => setState(() => _sourceFilter = null),
-            ),
-            _SourceChip(
-              label: 'HPB SG FoodID',
-              selected: _sourceFilter == FoodSource.sgFoodId,
-              onTap: () => setState(() => _sourceFilter = FoodSource.sgFoodId),
-            ),
-            _SourceChip(
-              label: 'Global / Barcode',
-              selected: _sourceFilter == FoodSource.openFoodFacts,
-              onTap: () {
-                setState(() => _sourceFilter = FoodSource.openFoodFacts);
-                if (_searchCtrl.text.trim().length >= 2) {
-                  _onSearchChanged(_searchCtrl.text);
-                }
-              },
-            ),
-            _SourceChip(
-              label: 'My Saved',
-              selected: _sourceFilter == FoodSource.custom,
-              onTap: () => setState(() => _sourceFilter = FoodSource.custom),
-            ),
+            for (final (label, filter) in const [
+              ('All Sources', null),
+              ('HPB SG FoodID', FoodSource.sgFoodId),
+              ('Global / Barcode', FoodSource.openFoodFacts),
+              ('My Saved', FoodSource.custom),
+            ])
+              _SourceChip(
+                label: label,
+                selected: _sourceFilter == filter,
+                onTap: () => _selectSourceFilter(filter),
+              ),
           ],
         ),
         const SizedBox(height: 12),

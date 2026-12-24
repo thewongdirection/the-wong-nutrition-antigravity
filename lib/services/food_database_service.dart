@@ -72,6 +72,14 @@ class FoodDatabaseService {
     }).toList();
   }
 
+  /// Keeps the first item of each id, in order. A product's id comes from its
+  /// barcode (or its name when it has none), so this also drops repeats of
+  /// the same product within one answer.
+  static List<FoodItem> distinctById(Iterable<FoodItem> items) {
+    final seen = <String>{};
+    return items.where((item) => seen.add(item.id)).toList();
+  }
+
   /// Live search against Open Food Facts (Singapore-prioritized + global fallback).
   Future<List<FoodItem>> searchOpenFoodFacts(
     String query, {
@@ -84,18 +92,10 @@ class FoodDatabaseService {
       final sgItems = prioritizeSingapore
           ? await _fetchOffSearch(cleaned, sgOnly: true)
           : <FoodItem>[];
-      if (sgItems.length >= 6) return sgItems;
+      if (sgItems.length >= 6) return distinctById(sgItems);
 
       final globalItems = await _fetchOffSearch(cleaned, sgOnly: false);
-      final combined = <FoodItem>[...sgItems];
-      final seenCodes =
-          sgItems.map((e) => e.barcode).where((b) => b.isNotEmpty).toSet();
-      for (final item in globalItems) {
-        if (item.barcode.isEmpty || seenCodes.add(item.barcode)) {
-          combined.add(item);
-        }
-      }
-      return combined.take(20).toList();
+      return distinctById([...sgItems, ...globalItems]).take(20).toList();
     } catch (_) {
       return const [];
     }
@@ -283,9 +283,9 @@ class FoodDatabaseService {
     final sugar = pickNutrient('sugars_serving', ['sugars_100g']);
     final sodiumGrams = pickNutrient('sodium_serving', ['sodium_100g']);
 
-    final barcode = InputSanitizer.sanitizeBarcode(
-      (product['code']?.toString()) ?? fallbackBarcode,
-    );
+    final ownCode = InputSanitizer.sanitizeBarcode(product['code']?.toString());
+    final barcode =
+        ownCode.isNotEmpty ? ownCode : InputSanitizer.sanitizeBarcode(fallbackBarcode);
     final brand = InputSanitizer.cleanText(
       InputSanitizer.safeString(product['brands']),
       maxLength: 120,

@@ -106,11 +106,13 @@ void main() {
       tester,
     ) async {
       final store = _store();
-      await store.logFood(
-        food: sampleFood(calories: 10000, proteinG: 1000, carbsG: 2000, fatG: 1000),
-        mealType: MealType.dinner,
-        servings: 2,
-      );
+      // Two entries: a single entry is bounded at 15,000 kcal.
+      for (var i = 0; i < 2; i++) {
+        await store.logFood(
+          food: sampleFood(calories: 10000, proteinG: 1000, carbsG: 2000, fatG: 1000),
+          mealType: MealType.dinner,
+        );
+      }
       await pumpApp(tester, store, size: _tall);
       expect(find.text('+17,800 over · today'), findsOneWidget);
       expect(tester.takeException(), isNull);
