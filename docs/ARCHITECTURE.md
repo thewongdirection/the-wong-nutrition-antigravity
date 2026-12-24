@@ -30,6 +30,9 @@ This document describes the application structure, multi-platform configuration 
 │       ├── adaptive_layout.dart           # WindowSizeClass, AdaptiveLayoutInfo (hinge/fold/tabletop), AdaptiveTwoPane
 │       ├── motion/                        # SharedAxisSwitcher (tab changes), StaggeredEntrance, AnimatedCount
 │       ├── macro_charts.dart              # CalorieRing, MacroProgressRow, CalorieBarChart, WeightSparklineChart
+│       ├── ring_painter.dart              # Shared ring painter (calorie ring, macro rings)
+│       ├── macro_ring.dart                # MacroRing: springy per-macro ring with a count-up number
+│       ├── meal_entry_card.dart           # MealEntryCard: photo-led card for one logged food
 │       ├── barcode_scanner_sheet.dart     # MobileScanner camera + manual EAN/UPC lookup + sample barcodes
 │       └── meal_photo_sheet.dart          # Direct rear camera capture + automatic AI vision breakdown & SG FoodID match
 ├── server.js                              # Node.js static web host, Open Food Facts proxy, AI Vision endpoint, MCP & AI REST API
