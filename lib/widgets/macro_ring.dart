@@ -28,6 +28,9 @@ class MacroRing extends StatelessWidget {
   final Color color;
   final String unit;
 
+  /// Space kept between neighbouring rings when they fill their slots.
+  static const double _gap = 10;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -39,10 +42,10 @@ class MacroRing extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Never wider than the slot it is given, so three rings fit in a
-        // narrow pane beside a hinge.
+        // Never wider than the slot it is given, less a gap, so three rings
+        // fit side by side without touching in a narrow pane beside a hinge.
         final size = constraints.hasBoundedWidth
-            ? math.min(preferred, constraints.maxWidth)
+            ? math.min(preferred, constraints.maxWidth - _gap)
             : preferred;
         return _build(context, size, ringColor, exceeded, ratio);
       },

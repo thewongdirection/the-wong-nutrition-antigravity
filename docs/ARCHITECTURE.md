@@ -10,6 +10,7 @@ This document describes the application structure, multi-platform configuration 
 │   ├── main.dart                          # Entrypoint, TheWongNutritionApp, 4-tab AppShell & Quick Log FAB
 │   ├── theme/app_theme.dart               # Sunset palette for dark & light (AppColors, read via context.colors), AppTheme.dark()/light()
 │   ├── theme/app_motion.dart              # Shared motion tokens (durations, curves, stagger) & reduce-motion helpers
+│   ├── theme/app_haptics.dart             # AppHaptics: selection and confirm taps (Android & iOS system haptics)
 │   ├── theme/fluid_scale.dart             # FluidScale: sizes that grow continuously with window width (340–1120dp)
 │   ├── firebase/firebase_config.dart      # AppFirebaseConfig (web/android/ios) & FirestoreErrorInfo logging
 │   ├── models/nutrition_models.dart       # Enums, InputSanitizer, UserProfile, FoodItem, MealEntry, BodyMetric, MacroAlert, MacroTotals
@@ -35,6 +36,8 @@ This document describes the application structure, multi-platform configuration 
 │       ├── ring_painter.dart              # Shared ring painter (calorie ring, macro rings)
 │       ├── macro_ring.dart                # MacroRing: springy per-macro ring with a count-up number
 │       ├── meal_entry_card.dart           # MealEntryCard: photo-led card for one logged food
+│       ├── food_result_card.dart          # FoodResultCard: Log result with energy-split bar & springy quick add
+│       ├── macro_split_bar.dart           # MacroSplitBar: protein/carbs/fat share of a food's energy
 │       ├── barcode_scanner_sheet.dart     # MobileScanner camera + manual EAN/UPC lookup + sample barcodes
 │       └── meal_photo_sheet.dart          # Direct rear camera capture + automatic AI vision breakdown & SG FoodID match
 ├── server.js                              # Node.js static web host, Open Food Facts proxy, AI Vision endpoint, MCP & AI REST API

@@ -5,8 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import '../data/sg_food_id_catalog.dart';
 import '../models/nutrition_models.dart';
 import '../services/nutrition_store.dart';
+import '../theme/app_haptics.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive_layout.dart';
+import '../widgets/food_result_card.dart';
+import '../widgets/motion/staggered_entrance.dart';
 
 class LogMealScreen extends StatefulWidget {
   const LogMealScreen({
@@ -436,7 +439,10 @@ class _LogMealScreenState extends State<LogMealScreen> {
                 backgroundColor: context.colors.surface,
                 side: BorderSide(color: context.colors.border),
                 showCheckmark: false,
-                onSelected: (_) => setState(() => _mealType = mt),
+                onSelected: (_) {
+                  AppHaptics.selection();
+                  setState(() => _mealType = mt);
+                },
               ),
           ],
         ),
@@ -582,109 +588,16 @@ class _LogMealScreenState extends State<LogMealScreen> {
             ),
           )
         else
-          for (final item in displayed.take(40))
+          for (final (index, item) in displayed.take(40).indexed)
             Padding(
+              key: ValueKey<String>('result-${item.id}'),
               padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => _openPortionSheet(item),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      item.name,
-                                      style: const TextStyle(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                  if (item.nutriGrade.isNotEmpty)
-                                    Container(
-                                      margin: const EdgeInsets.only(left: 6),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: context.colors.accentSoft,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        item.nutriGrade,
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: context.colors.accent,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Wrap(
-                                spacing: 8,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    '${item.calories.round()} kcal',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: context.colors.textSecondary,
-                                    ),
-                                  ),
-                                  _MacroDot(
-                                    color: context.colors.protein,
-                                    text: '${item.proteinG.round()}g P',
-                                  ),
-                                  _MacroDot(
-                                    color: context.colors.carbs,
-                                    text: '${item.carbsG.round()}g C',
-                                  ),
-                                  _MacroDot(
-                                    color: context.colors.fat,
-                                    text: '${item.fatG.round()}g F',
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                '${item.servingLabel} · ${item.source.label}',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: context.colors.textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton.filled(
-                          tooltip: 'Quick add ${item.name}',
-                          onPressed: () => _quickLog(item),
-                          style: IconButton.styleFrom(
-                            backgroundColor: context.colors.accent,
-                            foregroundColor: context.colors.onAccent,
-                            minimumSize: const Size(48, 48),
-                          ),
-                          icon: const Icon(Icons.add_rounded),
-                        ),
-                      ],
-                    ),
-                  ),
+              child: StaggeredEntrance(
+                index: index,
+                child: FoodResultCard(
+                  item: item,
+                  onOpen: () => _openPortionSheet(item),
+                  onQuickAdd: () => _quickLog(item),
                 ),
               ),
             ),
@@ -829,31 +742,6 @@ class _SourceChip extends StatelessWidget {
         color: selected ? context.colors.accent : context.colors.border,
       ),
       onSelected: (_) => onTap(),
-    );
-  }
-}
-
-class _MacroDot extends StatelessWidget {
-  const _MacroDot({required this.color, required this.text});
-  final Color color;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          text,
-          style: TextStyle(fontSize: 12, color: context.colors.textSecondary),
-        ),
-      ],
     );
   }
 }
