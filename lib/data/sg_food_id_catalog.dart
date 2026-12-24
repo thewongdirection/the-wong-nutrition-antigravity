@@ -848,7 +848,9 @@ class SgFoodIdCatalog {
   static final RegExp _firstNumber = RegExp(r'\d+(?:\.\d+)?');
 
   static String _stripCsvFormula(String raw) {
-    var value = raw.trim();
+    // Control characters go first: one in front of "=" would hide the
+    // formula from the strip below and then be removed by a later clean.
+    var value = InputSanitizer.cleanText(raw, maxLength: raw.length);
     while (value.isNotEmpty && '=+-@|'.contains(value[0])) {
       value = value.substring(1).trim();
     }

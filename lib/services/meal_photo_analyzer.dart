@@ -748,6 +748,7 @@ class MealPhotoAnalyzerService {
     // Score every SG FoodID item by filename hint, visual pixel profile, and meal-time prior.
     final scored = <(FoodItem, double)>[];
     final lowerStem = stem.toLowerCase();
+    final hintMatchedIds = <String>{};
 
     for (final item in SgFoodIdCatalog.items) {
       double score = 1.0;
@@ -761,6 +762,7 @@ class MealPhotoAnalyzerService {
                   .where((w) => w.length >= 3)
                   .any((w) => lowerName.contains(w) || meta.contains(w)))) {
         score += 10.0;
+        hintMatchedIds.add(item.id);
       }
 
       // Meal-time priors
@@ -849,7 +851,9 @@ class MealPhotoAnalyzerService {
     scored.sort((a, b) => b.$2.compareTo(a.$2));
     final top = scored.take(6).map((e) => e.$1).toList();
     final best = top.first;
-    final matchedByHint = lowerStem.length >= 3 && scored.first.$2 >= 10.0;
+    // Only a file name that names the dish earns medium confidence; colour
+    // and meal-time bonuses can add up to a high score without one.
+    final matchedByHint = hintMatchedIds.contains(best.id);
 
     return MealPhotoAnalysisResult(
       dishName: best.name,

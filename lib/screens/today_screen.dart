@@ -33,6 +33,35 @@ class TodayScreen extends StatefulWidget {
 class _TodayScreenState extends State<TodayScreen> {
   bool _showWeekly = false;
 
+  static const String _expandedMealsStorageId = 'today.expandedMeals';
+
+  /// Meal groups opened by the person. Kept here rather than in each group
+  /// so the choice survives a layout change (fold, rotate, resize), and in
+  /// page storage so it survives a visit to another tab, such as Log.
+  late final Set<MealType> _expandedMeals;
+
+  @override
+  void initState() {
+    super.initState();
+    final stored = PageStorage.maybeOf(context)?.readState(
+      context,
+      identifier: _expandedMealsStorageId,
+    );
+    _expandedMeals = {...?(stored as Set<MealType>?)};
+  }
+
+  void _toggleMeal(MealType mealType) {
+    AppHaptics.selection();
+    setState(() {
+      if (!_expandedMeals.remove(mealType)) _expandedMeals.add(mealType);
+    });
+    PageStorage.maybeOf(context)?.writeState(
+      context,
+      Set<MealType>.of(_expandedMeals),
+      identifier: _expandedMealsStorageId,
+    );
+  }
+
   MealType _defaultMealForNow() {
     final h = DateTime.now().hour;
     if (h < 11) return MealType.breakfast;
@@ -245,9 +274,6 @@ class _TodayScreenState extends State<TodayScreen> {
                         ),
                       ),
                       SegmentedButton<bool>(
-                        style: const ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                        ),
                         segments: const [
                           ButtonSegment(value: false, label: Text('Daily')),
                           ButtonSegment(value: true, label: Text('Weekly')),
@@ -393,22 +419,23 @@ class _TodayScreenState extends State<TodayScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (layout.useTwoPane && activeAlerts.isNotEmpty) alertsColumn,
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        // The day's total drops under the title when both do not fit on one
+        // line (large text on a narrow screen).
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
           children: [
-            Flexible(
-              child: Text(
-                _isViewingToday
-                    ? "Today's Meals"
-                    : 'Meals · ${dateFmt.format(store.selectedDate)}',
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
+            Text(
+              _isViewingToday
+                  ? "Today's Meals"
+                  : 'Meals · ${dateFmt.format(store.selectedDate)}',
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
               ),
             ),
-            const SizedBox(width: 8),
             Text(
               '${numFmt.format(daily.calories.round())} kcal',
               style: TextStyle(
@@ -430,6 +457,8 @@ class _TodayScreenState extends State<TodayScreen> {
                 entries: store.selectedDayMeals
                     .where((e) => e.mealType == MealType.values[i])
                     .toList(),
+                expanded: _expandedMeals.contains(MealType.values[i]),
+                onToggle: () => _toggleMeal(MealType.values[i]),
                 onAdd: () => widget.onOpenLog(MealType.values[i]),
                 onDelete: store.deleteMeal,
               ),
@@ -478,20 +507,25 @@ class _TodayScreenState extends State<TodayScreen> {
                 color: context.colors.textSecondary,
               ),
             ),
-            InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => store.selectDate(DateTime.now()),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 10,
-                ),
-                child: Text(
-                  dateFmt.format(store.selectedDate),
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    color: context.colors.textSecondary,
-                    fontWeight: FontWeight.w600,
+            Flexible(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => store.selectDate(DateTime.now()),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 10,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      dateFmt.format(store.selectedDate),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: context.colors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -735,17 +769,22 @@ class _MiniMetric extends StatelessWidget {
   }
 }
 
-/// One meal of the day: a header with its total and the foods logged to it.
+/// One meal of the day: a header with its total that opens and closes the
+/// foods logged to it. Closed, it shows the first two food names on one line.
 class _MealSection extends StatelessWidget {
   const _MealSection({
     required this.mealType,
     required this.entries,
+    required this.expanded,
+    required this.onToggle,
     required this.onAdd,
     required this.onDelete,
   });
 
   final MealType mealType;
   final List<MealEntry> entries;
+  final bool expanded;
+  final VoidCallback onToggle;
   final VoidCallback onAdd;
   final ValueChanged<MealEntry> onDelete;
 
@@ -779,65 +818,104 @@ class _MealSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final tint = _tint(colors);
-    final totalKcal = entries.fold<double>(0, (sum, e) => sum + e.calories);
+    final totalKcal = entries.fold<double>(0, (sum, e) => sum + e.calories).round();
+    final isEmpty = entries.isEmpty;
+    final state = isEmpty ? 'nothing logged, tap to add' : (expanded ? 'expanded' : 'collapsed');
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final header = Row(
       children: [
-        Row(
-          children: [
-            Icon(_icon, size: 18, color: tint),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                mealType.label,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            if (entries.isNotEmpty)
-              Text(
-                '${totalKcal.round()} kcal',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: colors.textSecondary,
-                ),
-              ),
-            IconButton(
-              tooltip: 'Add to ${mealType.label}',
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              onPressed: onAdd,
-              icon: Icon(
-                Icons.add_circle_outline_rounded,
-                size: 22,
-                color: colors.accent,
-              ),
-            ),
-          ],
-        ),
-        if (entries.isEmpty)
-          Material(
-            color: colors.surfaceElevated,
-            borderRadius: BorderRadius.circular(16),
+        Expanded(
+          child: MergeSemantics(
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: onAdd,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                child: Text(
-                  'Nothing logged yet. Tap to add.',
-                  style: TextStyle(fontSize: 13, color: colors.textSecondary),
+              borderRadius: BorderRadius.circular(12),
+              // With nothing to show or hide, the header adds a food instead.
+              onTap: isEmpty ? onAdd : onToggle,
+              child: Semantics(
+                button: true,
+                label: '${mealType.label}, $totalKcal kcal, $state',
+                excludeSemantics: true,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Row(
+                    children: [
+                      Icon(_icon, size: 18, color: tint),
+                      const SizedBox(width: 8),
+                      // The total drops under the name when both do not fit
+                      // on one line (large text on a narrow screen).
+                      Expanded(
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          children: [
+                            Text(
+                              mealType.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                            ),
+                            Text(
+                              '$totalKcal kcal',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: AnimatedRotation(
+                            turns: expanded ? 0.5 : 0,
+                            duration: AppMotion.duration(context, AppMotion.short),
+                            curve: AppMotion.emphasized,
+                            child: Icon(
+                              Icons.expand_more_rounded,
+                              size: 20,
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          )
-        else
+          ),
+        ),
+        IconButton(
+          tooltip: 'Add to ${mealType.label}',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: onAdd,
+          icon: Icon(Icons.add_circle_outline_rounded, size: 22, color: colors.accent),
+        ),
+      ],
+    );
+
+    final Widget body;
+    if (isEmpty) {
+      body = Material(
+        color: colors.surfaceElevated,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onAdd,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Text(
+              'Nothing logged yet. Tap to add.',
+              style: TextStyle(fontSize: 13, color: colors.textSecondary),
+            ),
+          ),
+        ),
+      );
+    } else if (expanded) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           for (final entry in entries)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -848,6 +926,36 @@ class _MealSection extends StatelessWidget {
                 onDelete: () => onDelete(entry),
               ),
             ),
+        ],
+      );
+    } else {
+      body = Padding(
+        // Lines the preview up with the meal's name, past the header icon.
+        padding: const EdgeInsets.only(left: 26, right: 48),
+        child: Text(
+          entries.take(2).map((e) => e.foodName).join(', '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12.5, color: colors.textSecondary),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        // AnimatedSize cannot run with a zero duration, so with reduce
+        // motion on the group simply changes size at once.
+        if (AppMotion.reduced(context))
+          body
+        else
+          AnimatedSize(
+            duration: AppMotion.medium,
+            curve: AppMotion.emphasized,
+            alignment: Alignment.topCenter,
+            child: body,
+          ),
       ],
     );
   }

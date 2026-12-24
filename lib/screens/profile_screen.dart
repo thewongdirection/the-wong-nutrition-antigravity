@@ -68,7 +68,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _weeklyFatCtrl = TextEditingController(text: '${p.weeklyFatGoal}');
 
     _goalMode = p.fitnessGoalMode;
-    _linkWeeklyToDaily = p.weeklyCalorieGoal == p.dailyCalorieGoal * 7;
+    // Linked only when every weekly budget is seven times its daily goal, so
+    // a single hand-set weekly value keeps the weekly fields open and saved.
+    _linkWeeklyToDaily = p.weeklyCalorieGoal == p.dailyCalorieGoal * 7 &&
+        p.weeklyProteinGoal == p.dailyProteinGoal * 7 &&
+        p.weeklyCarbsGoal == p.dailyCarbsGoal * 7 &&
+        p.weeklyFatGoal == p.dailyFatGoal * 7;
     _alertCalories = p.alertOnCaloriesExceeded;
     _alertProtein = p.alertOnProteinExceeded;
     _alertCarbs = p.alertOnCarbsExceeded;
@@ -130,15 +135,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
+  /// Reads a whole-number goal. Decimals are rounded and thousands separators
+  /// ignored; text that is not a number keeps [current] rather than swapping
+  /// in an unrelated default.
+  static int _readGoal(TextEditingController ctrl, int current) {
+    final typed = num.tryParse(ctrl.text.trim().replaceAll(',', ''));
+    return typed == null || !typed.isFinite ? current : typed.round();
+  }
+
+  ({int calories, int protein, int carbs, int fat}) _readDailyGoals() {
+    final p = widget.store.profile;
+    return (
+      calories: _readGoal(_dailyCalCtrl, p.dailyCalorieGoal),
+      protein: _readGoal(_dailyProCtrl, p.dailyProteinGoal),
+      carbs: _readGoal(_dailyCarbCtrl, p.dailyCarbsGoal),
+      fat: _readGoal(_dailyFatCtrl, p.dailyFatGoal),
+    );
+  }
+
   void _syncWeeklyFieldsFromDaily() {
-    final dCal = int.tryParse(_dailyCalCtrl.text) ?? 2200;
-    final dPro = int.tryParse(_dailyProCtrl.text) ?? 165;
-    final dCarb = int.tryParse(_dailyCarbCtrl.text) ?? 220;
-    final dFat = int.tryParse(_dailyFatCtrl.text) ?? 70;
-    _weeklyCalCtrl.text = '${dCal * 7}';
-    _weeklyProCtrl.text = '${dPro * 7}';
-    _weeklyCarbCtrl.text = '${dCarb * 7}';
-    _weeklyFatCtrl.text = '${dFat * 7}';
+    final daily = _readDailyGoals();
+    _weeklyCalCtrl.text = '${daily.calories * 7}';
+    _weeklyProCtrl.text = '${daily.protein * 7}';
+    _weeklyCarbCtrl.text = '${daily.carbs * 7}';
+    _weeklyFatCtrl.text = '${daily.fat * 7}';
   }
 
   Future<void> _saveTargets() async {
@@ -147,32 +167,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _syncWeeklyFieldsFromDaily();
     }
 
-    final dCal = int.tryParse(_dailyCalCtrl.text) ?? 2200;
-    final dPro = int.tryParse(_dailyProCtrl.text) ?? 165;
-    final dCarb = int.tryParse(_dailyCarbCtrl.text) ?? 220;
-    final dFat = int.tryParse(_dailyFatCtrl.text) ?? 70;
-
-    final updated = widget.store.profile.copyWith(
+    final current = widget.store.profile;
+    final daily = _readDailyGoals();
+    final typedWeight = double.tryParse(_targetWeightCtrl.text.trim());
+    final updated = current.copyWith(
       fitnessGoalMode: _goalMode,
-      targetWeightKg: double.tryParse(_targetWeightCtrl.text) ?? 70.0,
-      dailyCalorieGoal: dCal,
-      dailyProteinGoal: dPro,
-      dailyCarbsGoal: dCarb,
-      dailyFatGoal: dFat,
-      dailyWaterMlGoal: int.tryParse(_dailyWaterCtrl.text) ?? 2500,
-      dailyStepsGoal: int.tryParse(_dailyStepsCtrl.text) ?? 10000,
-      weeklyCalorieGoal: _linkWeeklyToDaily
-          ? dCal * 7
-          : (int.tryParse(_weeklyCalCtrl.text) ?? dCal * 7),
-      weeklyProteinGoal: _linkWeeklyToDaily
-          ? dPro * 7
-          : (int.tryParse(_weeklyProCtrl.text) ?? dPro * 7),
-      weeklyCarbsGoal: _linkWeeklyToDaily
-          ? dCarb * 7
-          : (int.tryParse(_weeklyCarbCtrl.text) ?? dCarb * 7),
-      weeklyFatGoal: _linkWeeklyToDaily
-          ? dFat * 7
-          : (int.tryParse(_weeklyFatCtrl.text) ?? dFat * 7),
+      targetWeightKg:
+          typedWeight == null || !typedWeight.isFinite ? current.targetWeightKg : typedWeight,
+      dailyCalorieGoal: daily.calories,
+      dailyProteinGoal: daily.protein,
+      dailyCarbsGoal: daily.carbs,
+      dailyFatGoal: daily.fat,
+      dailyWaterMlGoal: _readGoal(_dailyWaterCtrl, current.dailyWaterMlGoal),
+      dailyStepsGoal: _readGoal(_dailyStepsCtrl, current.dailyStepsGoal),
+      // When linked, the weekly fields were just set to seven times daily.
+      weeklyCalorieGoal: _readGoal(_weeklyCalCtrl, daily.calories * 7),
+      weeklyProteinGoal: _readGoal(_weeklyProCtrl, daily.protein * 7),
+      weeklyCarbsGoal: _readGoal(_weeklyCarbCtrl, daily.carbs * 7),
+      weeklyFatGoal: _readGoal(_weeklyFatCtrl, daily.fat * 7),
       alertOnCaloriesExceeded: _alertCalories,
       alertOnProteinExceeded: _alertProtein,
       alertOnCarbsExceeded: _alertCarbs,
@@ -182,11 +194,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       reminderEnabled: _reminderEnabled,
       reminderHour: _reminderHour,
       healthConnectAutoAdapt: _healthConnectAutoAdapt,
-    );
+    ).sanitized();
 
     final ok = await widget.store.saveProfile(updated);
     if (!mounted) return;
-    setState(() => _saving = false);
+    setState(() {
+      _saving = false;
+      // Show what was actually saved (rounded, clamped or kept) in the fields.
+      if (ok) _syncControllerValues(updated);
+    });
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Daily & weekly targets saved and synced.')),

@@ -54,7 +54,8 @@ class MacroAlertEvaluator {
       required int target,
       required bool enabled,
     }) {
-      if (!enabled || target <= 0) return;
+      // A total that is not a finite number cannot be rounded or compared.
+      if (!enabled || target <= 0 || !current.isFinite) return;
       final ratio = current / target;
 
       if (ratio > 1.0) {

@@ -452,7 +452,7 @@ class NutritionStore extends ChangeNotifier {
       sodiumMg: food.sodiumMg * cleanServings,
       photoDataUrl: photoDataUrl,
       loggedAt: nowIso,
-    );
+    ).sanitized();
 
     if (_db != null && user != null) {
       try {
@@ -591,7 +591,7 @@ class NutritionStore extends ChangeNotifier {
           : updated.displayName,
       email: updated.email.isEmpty ? (user?.email ?? '') : updated.email,
       updatedAt: DateTime.now().toUtc().toIso8601String(),
-    );
+    ).sanitized();
 
     if (_db != null && user != null) {
       try {
@@ -639,7 +639,7 @@ class NutritionStore extends ChangeNotifier {
       steps: metric.steps,
       source: metric.source,
       recordedAt: metric.recordedAt,
-    );
+    ).sanitized();
 
     if (_db != null && user != null) {
       try {
