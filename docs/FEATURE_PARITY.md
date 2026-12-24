@@ -15,8 +15,8 @@ Each feature has regression tests under `test/regression/`; see `docs/TEST_PLAN.
 | Live Firestore sync of profile, meals, water, body metrics, saved foods and alerts | Same |
 | Writing while signed out asks for sign-in first | Same |
 | Sync pill, blocked-popup notice, account card, sync status bar | Restyled |
-| Save all records to the signed-in account's Google Drive | Planned |
-| On sign-in, find existing records and offer to restore them | Planned |
+| Save all records to the signed-in account's Google Drive | Added: Profile switch (off by default), backs up after changes and on "Back up now"; needs "Reconnect Google Drive" after an app restart (see `docs/GOOGLE_SETUP.md`) |
+| On sign-in, find existing records and offer to restore them | Added: a one-time notice of what the account holds, a restore sheet when the Drive backup has more, and "Restore from Google Drive" in Profile |
 
 ## Navigation
 
@@ -44,7 +44,8 @@ Each feature has regression tests under `test/regression/`; see `docs/TEST_PLAN.
 | Meals grouped by breakfast, lunch, dinner, snacks, with add and remove | Changed look: photo-led cards |
 | Collapse and expand a meal group, with a one-line preview | Restyled (closed by default as before; rotating chevron, animated size, photo-led cards when open; open groups are remembered while the app is open) |
 | "0 kcal" on an empty meal | Restyled |
-| Pull to refresh runs Health Connect sync (Android) | Restyled |
+| Pull to refresh runs Health Connect sync (Android) | Restyled; also reads burned calories again |
+| Eaten, Burned and Left as three figures under the calorie ring, goal unchanged | Added |
 | Water: add or remove 250 ml, litres against goal, eight markers | Restyled (drops, haptic) |
 
 ## Logging
@@ -92,7 +93,8 @@ Each feature has regression tests under `test/regression/`; see `docs/TEST_PLAN.
 | Manual body metric entry with derived values | Restyled |
 | Goal calculator (cut, maintain, recomp, lean bulk), auto-adapt after a new metric | Same |
 | Daily and weekly approaching and exceeded alerts, with Android notifications | Same |
-| Write meals and water back to Google's health data | Planned |
+| Write meals and water back to Google's health data | Added: Profile switch (off by default), Android Health Connect only |
+| Calories burned by activity brought in from Health Connect and counted towards what is left | Added: automatic once activity data is allowed, Android Health Connect only; not added a second time when auto-adapt has already built the goal from activity |
 | Health data on iPhone | Planned (the reference has no iPhone health code) |
 
 ## Insights and Profile
@@ -123,6 +125,6 @@ These behave the same in both versions and are listed so nobody takes them for r
 
 - The daily check-in reminder is saved but never scheduled; only Test Alert sends one.
 - Notifications are set up for Android only.
-- Health sync is Android only and read-only.
+- Health sync is Android only. Reading is unchanged; writing meals and water is new and off by default.
 - If sign-in is cancelled while logging, the screen still says the food was added.
 - A saved custom food loses its Nutri-Grade.

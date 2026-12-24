@@ -7,8 +7,29 @@ import 'package:flutter/foundation.dart';
 
 import '../firebase/firebase_config.dart';
 import '../models/nutrition_models.dart';
+import 'backup/account_notice.dart';
+import 'backup/backup_data_source.dart';
+import 'backup/backup_service.dart';
+import 'backup/backup_snapshot.dart';
+import 'backup/drive_auth.dart';
+import 'backup/drive_backup_client.dart';
+import 'backup/drive_session.dart';
+import 'backup/http_drive_backup_client.dart';
+import 'backup/restore_service.dart';
+import 'backup/store_backup_source.dart';
+import 'backup/tombstone_log.dart';
+import 'device_settings.dart';
 import 'food_database_service.dart';
+import 'health/active_energy_reader.dart';
+import 'health/burned_calories_service.dart';
+import 'health/calorie_budget.dart';
+import 'health/health_connect_active_energy_reader.dart';
+import 'health/health_connect_writer.dart';
+import 'health/health_write_service.dart';
+import 'health/health_writer.dart';
+import 'health/store_health_source.dart';
 import 'health_connect_service.dart';
+import 'local_settings_store.dart';
 import 'meal_photo_analyzer.dart';
 import 'notification_service.dart';
 
@@ -20,6 +41,12 @@ class NutritionStore extends ChangeNotifier {
     HealthConnectService? healthConnect,
     NotificationService? notifications,
     MealPhotoAnalyzerService? photoAnalyzer,
+    HealthWriter? healthWriter,
+    ActiveEnergyReader? activeEnergyReader,
+    LocalSettingsStore? settingsStore,
+    DriveAuth? driveAuth,
+    DriveBackupClient? driveClient,
+    Duration backupDebounce = const Duration(seconds: 20),
     this.enableFirebase = true,
   })  : foodDb = foodDb ?? FoodDatabaseService(),
         healthConnect = healthConnect ?? HealthConnectService(),
@@ -27,13 +54,75 @@ class NutritionStore extends ChangeNotifier {
         photoAnalyzer = photoAnalyzer ?? MealPhotoAnalyzerService() {
     final now = DateTime.now();
     _selectedDate = DateTime(now.year, now.month, now.day);
+
+    final settings = DeviceSettings(settingsStore ?? SecureLocalSettingsStore());
+    final tombstones = TombstoneLog(settings);
+    final source = StoreBackupSource(this);
+    healthWrite = HealthWriteService(
+      writer: healthWriter ?? HealthConnectWriter(),
+      settings: settings,
+      source: StoreHealthSource(this),
+    );
+    burned = BurnedCaloriesService(
+      reader: activeEnergyReader ?? HealthConnectActiveEnergyReader(),
+      settings: settings,
+    )..addListener(_safeNotify);
+    _driveSession = DriveSession(
+      auth: driveAuth ??
+          (enableFirebase ? FirebaseDriveAuth(() => _auth) : const UnsupportedDriveAuth()),
+      client: driveClient ?? HttpDriveBackupClient(),
+    );
+    backup = BackupService(
+      session: _driveSession,
+      source: source,
+      settings: settings,
+      tombstones: tombstones,
+      debounce: backupDebounce,
+    );
+    restore = RestoreService(
+      session: _driveSession,
+      source: source,
+      settings: settings,
+      tombstones: tombstones,
+    );
   }
+
+  /// How long after a sign-in the first cloud sync may take before the
+  /// check for existing records goes ahead with what has arrived.
+  static const Duration _firstSyncTimeout = Duration(seconds: 10);
+
+  /// The account's collections that must have arrived once for the first
+  /// cloud sync to count as settled.
+  static const Set<String> _syncedCollections = {
+    'userProfiles',
+    BackupCollection.meals,
+    BackupCollection.hydration,
+    BackupCollection.bodyMetrics,
+    BackupCollection.savedFoods,
+  };
 
   final FoodDatabaseService foodDb;
   final HealthConnectService healthConnect;
   final NotificationService notifications;
   final MealPhotoAnalyzerService photoAnalyzer;
   final bool enableFirebase;
+
+  /// Copies meals and water to Health Connect while its switch is on.
+  late final HealthWriteService healthWrite;
+
+  /// Calories burned by activity, read from Health Connect.
+  late final BurnedCaloriesService burned;
+
+  /// Saves the account's records to its Google Drive while its switch is on.
+  late final BackupService backup;
+
+  /// Finds the account's Drive backup and restores from it.
+  late final RestoreService restore;
+  late final DriveSession _driveSession;
+
+  /// A one-time line about records found in the account after a sign-in.
+  /// The app shows it and then sets it back to null.
+  final ValueNotifier<String?> signInNotice = ValueNotifier(null);
 
   FirebaseAuth? _auth;
   FirebaseFirestore? _db;
@@ -47,14 +136,21 @@ class NutritionStore extends ChangeNotifier {
   late DateTime _selectedDate;
 
   UserProfile _profile = UserProfile.defaults();
+  bool _profileSaved = false;
   List<MealEntry> _allMeals = const [];
   Map<String, int> _hydrationByDate = const {};
+  Map<String, String> _hydrationUpdatedAt = const {};
   List<BodyMetric> _bodyMetrics = const [];
   List<FoodItem> _savedFoods = const [];
   List<MacroAlert> _alerts = const [];
 
   StreamSubscription<User?>? _authSub;
   final List<StreamSubscription<dynamic>> _firestoreSubs = [];
+
+  final Set<String> _collectionsLoaded = {};
+  Timer? _firstSyncTimer;
+  bool _firstSyncSettled = false;
+  bool _signInCheckPending = false;
 
   User? get user => _user;
   bool get isSignedIn => _user != null;
@@ -77,16 +173,81 @@ class NutritionStore extends ChangeNotifier {
 
   MacroTotals get selectedDayTotals => MacroTotals.fromEntries(selectedDayMeals);
 
-  int get selectedDayWaterMl => _hydrationByDate[selectedDateKey] ?? 0;
+  int get selectedDayWaterMl => waterMlOn(selectedDateKey);
+
+  /// The water total of [dateKey] in ml; 0 when there is none.
+  int waterMlOn(String dateKey) => _hydrationByDate[dateKey] ?? 0;
+
+  /// Whether the account's records are all here: always with cloud sync
+  /// off, and once the first cloud sync has settled with it on.
+  bool get accountRecordsLoaded => !enableFirebase || _firstSyncSettled;
 
   BodyMetric? get latestBodyMetric =>
       _bodyMetrics.isEmpty ? null : _bodyMetrics.first;
+
+  /// The account backup and restore work for: the signed-in user, or the
+  /// single local account when cloud sync is off.
+  String? get backupOwnerId => enableFirebase ? _user?.uid : 'local';
+
+  /// Everything the account holds, as a backup records it.
+  AccountRecords get backupRecords => AccountRecords(
+        profile: _profileSaved ? _profile : null,
+        meals: _allMeals,
+        hydration: [
+          for (final day in _hydrationByDate.entries)
+            HydrationRecord(
+              dateKey: day.key,
+              waterMl: day.value,
+              updatedAt: _hydrationUpdatedAt[day.key] ?? '',
+            ),
+        ],
+        bodyMetrics: _bodyMetrics,
+        savedFoods: _savedFoods,
+      );
 
   void _safeNotify() {
     if (!_disposed) {
       notifyListeners();
     }
   }
+
+  /// Whether the calorie goal already holds an allowance for activity. With
+  /// auto-adapt on, every saved body measurement re-derives the goal from
+  /// basal plus active energy, so from the first measurement on it does.
+  bool get goalIncludesActivity =>
+      _profile.healthConnectAutoAdapt && _bodyMetrics.isNotEmpty;
+
+  /// The selected day's calories: eaten, burned and what is left.
+  CalorieBudget get selectedDayBudget => CalorieBudget.of(
+        goal: _profile.dailyCalorieGoal,
+        eaten: selectedDayTotals.calories,
+        burned: burned.kcalFor(selectedDateKey),
+        goalIncludesActivity: goalIncludesActivity,
+      );
+
+  /// The same for the Monday..Sunday week containing [selectedDate], with
+  /// burned summed over the days that have a figure.
+  CalorieBudget get currentWeekBudget {
+    final start = _weekStart(_selectedDate);
+    return CalorieBudget.of(
+      goal: _profile.weeklyCalorieGoal,
+      eaten: currentWeekTotals.calories,
+      burned: burned.totalFor([
+        for (var i = 0; i < 7; i++)
+          InputSanitizer.formatDateKey(DateTime(start.year, start.month, start.day + i)),
+      ]),
+      goalIncludesActivity: goalIncludesActivity,
+    );
+  }
+
+  /// Reads the selected day's burned calories again. Not forced, a day read
+  /// in the last 15 minutes is left alone. Never asks for permission.
+  Future<void> refreshBurned({bool force = false}) =>
+      burned.refresh(ownerId: backupOwnerId, day: _selectedDate, force: force);
+
+  /// Asks for permission to read active calories, from the Today button.
+  Future<void> allowActivityData() =>
+      burned.requestAccess(ownerId: backupOwnerId, day: _selectedDate);
 
   /// Current Monday..Sunday week totals containing [selectedDate].
   MacroTotals get currentWeekTotals {
@@ -129,11 +290,22 @@ class NutritionStore extends ChangeNotifier {
     return points;
   }
 
+  Future<void>? _deviceSettingsLoad;
+
+  /// Reads the two device-local switches (Health Connect writing and Drive
+  /// backup). [initialize] starts this without waiting for it, so slow or
+  /// missing device storage can never hold up the app's start.
+  Future<void> loadDeviceSettings() => _deviceSettingsLoad ??= () async {
+        await healthWrite.load();
+        await backup.load();
+      }();
+
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
     await notifications.initialize();
     await photoAnalyzer.loadSavedGeminiKey();
+    unawaited(loadDeviceSettings());
     _safeNotify();
     if (!enableFirebase) return;
 
@@ -155,17 +327,37 @@ class NutritionStore extends ChangeNotifier {
     }
   }
 
+  /// Starts a new Drive session when the account changes, so the previous
+  /// account's token, running backup, restore offer and notice all end.
+  void _switchBackupAccount(String? ownerId) {
+    if (!_driveSession.switchAccount(ownerId)) return;
+    _signInCheckPending = false;
+    if (!_disposed) signInNotice.value = null;
+    backup.accountChanged();
+    restore.accountChanged();
+  }
+
   void _onAuthChanged(User? nextUser) {
     _cancelFirestoreSubs();
     _user = nextUser;
     _popupFallbackNeeded = false;
+    _switchBackupAccount(nextUser?.uid);
+    // Sign-out ends the Drive session before this event arrives, so the
+    // status line is brought up to date here as well.
+    backup.refreshStatus();
+    unawaited(refreshBurned(force: true));
+    // Shows this account's count of changes waiting for Health Connect;
+    // they are written once its records have loaded.
+    unawaited(healthWrite.retryWaiting());
 
     if (nextUser == null) {
       _syncStatus = SyncStatus.signedOut;
       _statusMessage = 'Sign in with Google to sync across devices.';
       _profile = UserProfile.defaults();
+      _profileSaved = false;
       _allMeals = const [];
       _hydrationByDate = const {};
+      _hydrationUpdatedAt = const {};
       _bodyMetrics = const [];
       _savedFoods = const [];
       _alerts = const [];
@@ -182,11 +374,13 @@ class NutritionStore extends ChangeNotifier {
   void _attachFirestoreListeners(User user) {
     final db = _db;
     if (db == null) return;
+    _firstSyncTimer = Timer(_firstSyncTimeout, _settleFirstSync);
 
     _firestoreSubs.add(
       db.collection('userProfiles').doc(user.uid).snapshots().listen(
         (snap) {
-          if (snap.exists && snap.data() != null) {
+          _profileSaved = snap.exists && snap.data() != null;
+          if (_profileSaved) {
             _profile = UserProfile.fromMap(snap.data()!);
           } else {
             _profile = UserProfile.defaults(
@@ -198,6 +392,7 @@ class NutritionStore extends ChangeNotifier {
           _syncStatus = SyncStatus.synced;
           _statusMessage = 'Cloud synced';
           _safeNotify();
+          _markLoaded('userProfiles');
         },
         onError: (Object err) {
           FirestoreErrorInfo.logAndFormat(
@@ -209,6 +404,7 @@ class NutritionStore extends ChangeNotifier {
           _syncStatus = SyncStatus.error;
           _statusMessage = 'Sync permission error.';
           _safeNotify();
+          _markLoaded('userProfiles');
         },
       ),
     );
@@ -228,6 +424,7 @@ class NutritionStore extends ChangeNotifier {
           _allMeals = list;
           _syncStatus = SyncStatus.synced;
           _safeNotify();
+          _markLoaded(BackupCollection.meals);
         },
         onError: (Object err) {
           FirestoreErrorInfo.logAndFormat(
@@ -236,6 +433,7 @@ class NutritionStore extends ChangeNotifier {
             'mealEntries',
             currentUser: user,
           );
+          _markLoaded(BackupCollection.meals);
         },
       ),
     );
@@ -249,6 +447,7 @@ class NutritionStore extends ChangeNotifier {
           .listen(
         (snap) {
           final next = <String, int>{};
+          final updatedAt = <String, String>{};
           for (final d in snap.docs) {
             final data = d.data();
             final dk = InputSanitizer.sanitizeDateKey(
@@ -260,9 +459,12 @@ class NutritionStore extends ChangeNotifier {
               20000,
             );
             next[dk] = ml;
+            updatedAt[dk] = InputSanitizer.safeString(data['updatedAt']) ?? '';
           }
           _hydrationByDate = next;
+          _hydrationUpdatedAt = updatedAt;
           _safeNotify();
+          _markLoaded(BackupCollection.hydration);
         },
         onError: (Object err) {
           FirestoreErrorInfo.logAndFormat(
@@ -271,6 +473,7 @@ class NutritionStore extends ChangeNotifier {
             'hydrationLogs',
             currentUser: user,
           );
+          _markLoaded(BackupCollection.hydration);
         },
       ),
     );
@@ -289,6 +492,7 @@ class NutritionStore extends ChangeNotifier {
             ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
           _bodyMetrics = list;
           _safeNotify();
+          _markLoaded(BackupCollection.bodyMetrics);
         },
         onError: (Object err) {
           FirestoreErrorInfo.logAndFormat(
@@ -297,6 +501,7 @@ class NutritionStore extends ChangeNotifier {
             'bodyMetrics',
             currentUser: user,
           );
+          _markLoaded(BackupCollection.bodyMetrics);
         },
       ),
     );
@@ -314,6 +519,7 @@ class NutritionStore extends ChangeNotifier {
               .toList();
           _savedFoods = list;
           _safeNotify();
+          _markLoaded(BackupCollection.savedFoods);
         },
         onError: (Object err) {
           FirestoreErrorInfo.logAndFormat(
@@ -322,6 +528,7 @@ class NutritionStore extends ChangeNotifier {
             'customFoods',
             currentUser: user,
           );
+          _markLoaded(BackupCollection.savedFoods);
         },
       ),
     );
@@ -358,11 +565,38 @@ class NutritionStore extends ChangeNotifier {
       s.cancel();
     }
     _firestoreSubs.clear();
+    _firstSyncTimer?.cancel();
+    _collectionsLoaded.clear();
+    _firstSyncSettled = false;
+  }
+
+  /// A collection's first answer (records or an error) has arrived.
+  void _markLoaded(String collection) {
+    _collectionsLoaded.add(collection);
+    if (_collectionsLoaded.containsAll(_syncedCollections)) _settleFirstSync();
+  }
+
+  void _settleFirstSync() {
+    _firstSyncTimer?.cancel();
+    _firstSyncSettled = true;
+    unawaited(healthWrite.retryWaiting());
+    _runSignInCheckIfReady();
+  }
+
+  /// Once a sign-in has completed and the first cloud sync has settled:
+  /// says what the account already holds, then looks for a Drive backup
+  /// with records to offer.
+  void _runSignInCheckIfReady() {
+    if (_disposed || !_signInCheckPending || !_firstSyncSettled || _user == null) return;
+    _signInCheckPending = false;
+    signInNotice.value = AccountNotice.describe(backupRecords);
+    unawaited(restore.checkAfterSignIn());
   }
 
   void selectDate(DateTime date) {
     _selectedDate = DateTime(date.year, date.month, date.day);
     _safeNotify();
+    unawaited(refreshBurned(force: true));
   }
 
   Future<bool> signInWithGoogle() async {
@@ -372,14 +606,20 @@ class NutritionStore extends ChangeNotifier {
       _popupFallbackNeeded = false;
       _safeNotify();
 
-      final provider = GoogleAuthProvider()
-        ..setCustomParameters({'prompt': 'select_account'});
-      if (kIsWeb) {
-        await _auth!.signInWithPopup(provider);
-      } else {
-        await _auth!.signInWithProvider(provider);
-      }
-      return _auth!.currentUser != null;
+      final provider = FirebaseDriveAuth.provider(chooseAccount: true);
+      final credential = kIsWeb
+          ? await _auth!.signInWithPopup(provider)
+          : await _auth!.signInWithProvider(provider);
+      final signedIn = _auth!.currentUser;
+      if (signedIn == null) return false;
+      // The Drive token belongs to the account that just signed in. It is
+      // kept in memory only.
+      _switchBackupAccount(signedIn.uid);
+      _driveSession.auth.acceptToken(credential.credential?.accessToken);
+      backup.refreshStatus();
+      _signInCheckPending = true;
+      _runSignInCheckIfReady();
+      return true;
     } on FirebaseAuthException catch (e) {
       _syncStatus = SyncStatus.signedOut;
       if (const {
@@ -402,6 +642,8 @@ class NutritionStore extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    // First, so a backup or restore in progress writes nothing more.
+    _switchBackupAccount(null);
     await photoAnalyzer.clearSavedGeminiKey();
     if (_auth != null) {
       await _auth!.signOut();
@@ -475,6 +717,8 @@ class NutritionStore extends ChangeNotifier {
       _allMeals = [entry, ..._allMeals];
       _safeNotify();
     }
+    unawaited(healthWrite.mealLogged(entry));
+    backup.noteChange();
 
     final nextMeals = _allMeals.any((m) => m.id == entry.id)
         ? _allMeals
@@ -541,27 +785,38 @@ class NutritionStore extends ChangeNotifier {
       _allMeals = _allMeals.where((m) => m.id != entry.id).toList();
       _safeNotify();
     }
+    unawaited(healthWrite.mealDeleted(entry.id));
+    unawaited(backup.noteDeleted(BackupCollection.meals, entry.id));
   }
 
   Future<bool> addWater(int deltaMl) async {
     final user = await _ensureAuthenticatedForWrite();
     if (enableFirebase && user == null) return false;
 
-    final uid = user?.uid ?? '';
     final nextMl = InputSanitizer.clampInt(
       selectedDayWaterMl + deltaMl,
       0,
       20000,
     );
-    final docId = '${uid}_$selectedDateKey';
+    await _setHydration(selectedDateKey, nextMl, user);
+    unawaited(healthWrite.hydrationChanged(selectedDateKey, nextMl));
+    backup.noteChange();
+    return true;
+  }
+
+  /// Writes one day's water total, to the cloud or to local state.
+  Future<void> _setHydration(String dateKey, int waterMl, User? user) async {
+    final uid = user?.uid ?? '';
+    final docId = '${uid}_$dateKey';
+    final updatedAt = DateTime.now().toUtc().toIso8601String();
 
     if (_db != null && user != null) {
       try {
         await _db!.collection('hydrationLogs').doc(docId).set({
           'ownerId': uid,
-          'dateKey': selectedDateKey,
-          'waterMl': nextMl,
-          'updatedAt': DateTime.now().toUtc().toIso8601String(),
+          'dateKey': dateKey,
+          'waterMl': waterMl,
+          'updatedAt': updatedAt,
         });
       } catch (err) {
         FirestoreErrorInfo.logAndFormat(
@@ -573,10 +828,10 @@ class NutritionStore extends ChangeNotifier {
         rethrow;
       }
     } else {
-      _hydrationByDate = {..._hydrationByDate, selectedDateKey: nextMl};
+      _hydrationByDate = {..._hydrationByDate, dateKey: waterMl};
+      _hydrationUpdatedAt = {..._hydrationUpdatedAt, dateKey: updatedAt};
       _safeNotify();
     }
-    return true;
   }
 
   Future<bool> saveProfile(UserProfile updated) async {
@@ -607,8 +862,10 @@ class NutritionStore extends ChangeNotifier {
       }
     } else {
       _profile = next;
+      _profileSaved = true;
       _safeNotify();
     }
+    backup.noteChange();
     return true;
   }
 
@@ -660,6 +917,7 @@ class NutritionStore extends ChangeNotifier {
       ];
       _safeNotify();
     }
+    backup.noteChange();
 
     if (adaptGoalsIfEnabled && _profile.healthConnectAutoAdapt) {
       final adapted = FitnessGoalCalculator.adaptProfileFromMetric(
@@ -703,7 +961,11 @@ class NutritionStore extends ChangeNotifier {
     final cleanBarcode = InputSanitizer.sanitizeBarcode(item.barcode);
     final docId = cleanBarcode.isNotEmpty
         ? '${uid}_bc_$cleanBarcode'
-        : '${uid}_food_${DateTime.now().microsecondsSinceEpoch}';
+        : user == null && item.id.isNotEmpty
+            // With cloud sync off the id follows the food's own, so saving
+            // the same food again replaces it.
+            ? (item.id.startsWith('${uid}_') ? item.id : '${uid}_food_${item.id}')
+            : '${uid}_food_${DateTime.now().microsecondsSinceEpoch}';
 
     if (_db != null && user != null) {
       try {
@@ -718,10 +980,99 @@ class NutritionStore extends ChangeNotifier {
         rethrow;
       }
     } else {
-      _savedFoods = [item, ..._savedFoods.where((f) => f.id != item.id)];
+      // Kept, as in the cloud, under an id that begins with the account, so
+      // that a backup of it can be restored.
+      final saved = FoodItem.fromCustomFoodMap(docId, item.toCustomFoodMap(uid));
+      _savedFoods = [saved, ..._savedFoods.where((f) => f.id != docId)];
       _safeNotify();
     }
+    backup.noteChange();
     return true;
+  }
+
+  // Restore: each method writes one record from a backup under the id it
+  // already has, so writing it twice changes nothing. They go through the
+  // same sanitising and the same Firestore rules as any other write, never
+  // prompt for sign-in, and throw when the record could not be written.
+
+  /// The signed-in user for a restore write, or null when cloud sync is
+  /// off. Throws if nobody is signed in.
+  User? _userForRestore() {
+    if (!enableFirebase) return null;
+    final user = _auth?.currentUser;
+    if (user == null || _db == null) throw StateError('Not signed in.');
+    return user;
+  }
+
+  Future<void> _setRestoredDoc(
+    String collection,
+    String id,
+    Map<String, dynamic> data,
+    User user,
+  ) async {
+    try {
+      await _db!.collection(collection).doc(id).set(data);
+    } catch (err) {
+      FirestoreErrorInfo.logAndFormat(
+        err,
+        FirestoreOperationType.write,
+        '$collection/$id',
+        currentUser: user,
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> restoreMeal(MealEntry meal) async {
+    final user = _userForRestore();
+    final entry = MealEntry.fromMap(
+      meal.id,
+      meal.toMap()..['ownerId'] = user?.uid ?? '',
+    );
+    if (user != null) {
+      await _setRestoredDoc(BackupCollection.meals, entry.id, entry.toMap(), user);
+    } else {
+      _allMeals = [entry, ..._allMeals.where((m) => m.id != entry.id)]
+        ..sort((a, b) => b.loggedAt.compareTo(a.loggedAt));
+      _safeNotify();
+    }
+    backup.noteChange();
+  }
+
+  Future<void> restoreHydration(HydrationRecord day) async {
+    final user = _userForRestore();
+    final clean = HydrationRecord.fromMap(day.toMap());
+    await _setHydration(clean.dateKey, clean.waterMl, user);
+    backup.noteChange();
+  }
+
+  Future<void> restoreBodyMetric(BodyMetric metric) async {
+    _userForRestore();
+    final saved = await saveBodyMetric(metric, adaptGoalsIfEnabled: false);
+    if (!saved) throw StateError('Not signed in.');
+  }
+
+  Future<void> restoreProfile(UserProfile profile) async {
+    _userForRestore();
+    final saved = await saveProfile(profile);
+    if (!saved) throw StateError('Not signed in.');
+  }
+
+  Future<void> restoreSavedFood(FoodItem food) async {
+    final user = _userForRestore();
+    if (user != null) {
+      await _setRestoredDoc(
+        BackupCollection.savedFoods,
+        food.id,
+        food.toCustomFoodMap(user.uid),
+        user,
+      );
+    } else {
+      final clean = FoodItem.fromCustomFoodMap(food.id, food.toCustomFoodMap(''));
+      _savedFoods = [clean, ..._savedFoods.where((f) => f.id != clean.id)];
+      _safeNotify();
+    }
+    backup.noteChange();
   }
 
   Future<void> dismissAlert(MacroAlert alert) async {
@@ -776,6 +1127,11 @@ class NutritionStore extends ChangeNotifier {
     _disposed = true;
     _authSub?.cancel();
     _cancelFirestoreSubs();
+    backup.dispose();
+    restore.dispose();
+    healthWrite.dispose();
+    burned.dispose();
+    signInNotice.dispose();
     foodDb.dispose();
     photoAnalyzer.dispose();
     super.dispose();

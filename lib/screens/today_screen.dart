@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +9,7 @@ import '../theme/app_haptics.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive_layout.dart';
+import '../widgets/calorie_figures.dart';
 import '../widgets/macro_charts.dart';
 import '../widgets/macro_ring.dart';
 import '../widgets/meal_entry_card.dart';
@@ -30,8 +33,14 @@ class TodayScreen extends StatefulWidget {
   State<TodayScreen> createState() => _TodayScreenState();
 }
 
-class _TodayScreenState extends State<TodayScreen> {
+class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   bool _showWeekly = false;
+
+  /// How often, while Today is on screen, the store is asked whether the
+  /// burned calories are due for another read (it reads at most every 15
+  /// minutes).
+  static const Duration _burnedCheckEvery = Duration(minutes: 1);
+  Timer? _burnedTimer;
 
   static const String _expandedMealsStorageId = 'today.expandedMeals';
 
@@ -48,6 +57,36 @@ class _TodayScreenState extends State<TodayScreen> {
       identifier: _expandedMealsStorageId,
     );
     _expandedMeals = {...?(stored as Set<MealType>?)};
+    WidgetsBinding.instance.addObserver(this);
+    _watchBurned(force: false);
+  }
+
+  /// Reads the burned calories now and keeps them fresh while Today shows.
+  void _watchBurned({required bool force}) {
+    unawaited(widget.store.refreshBurned(force: force));
+    _burnedTimer?.cancel();
+    _burnedTimer = Timer.periodic(
+      _burnedCheckEvery,
+      (_) => unawaited(widget.store.refreshBurned()),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _watchBurned(force: true);
+      unawaited(widget.store.healthWrite.retryWaiting());
+    } else {
+      _burnedTimer?.cancel();
+      _burnedTimer = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _burnedTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   void _toggleMeal(MealType mealType) {
@@ -83,9 +122,9 @@ class _TodayScreenState extends State<TodayScreen> {
     final daily = store.selectedDayTotals;
     final weekly = store.currentWeekTotals;
     final totals = _showWeekly ? weekly : daily;
-    final calGoal = _showWeekly
-        ? profile.weeklyCalorieGoal
-        : profile.dailyCalorieGoal;
+    final budget = _showWeekly
+        ? store.currentWeekBudget
+        : store.selectedDayBudget;
     final proGoal = _showWeekly
         ? profile.weeklyProteinGoal
         : profile.dailyProteinGoal;
@@ -288,11 +327,19 @@ class _TodayScreenState extends State<TodayScreen> {
                 ),
                 const SizedBox(height: 14),
                 CalorieRing(
-                  consumed: totals.calories,
-                  goal: calGoal,
+                  consumed: budget.eaten,
+                  goal: budget.goal,
+                  burnedCredit: budget.credit,
                   periodLabel: _showWeekly ? 'week' : 'today',
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 14),
+                CalorieFigures(
+                  budget: budget,
+                  status: store.burned.status,
+                  onAllowActivityData: () =>
+                      unawaited(store.allowActivityData()),
+                ),
+                const SizedBox(height: 18),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -601,6 +648,7 @@ class _TodayScreenState extends State<TodayScreen> {
       color: context.colors.accent,
       onRefresh: () async {
         await store.syncHealthConnect();
+        await store.refreshBurned(force: true);
       },
       child: listView,
     );

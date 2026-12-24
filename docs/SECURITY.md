@@ -6,9 +6,9 @@ This document details the authentication, authorization, mobile platform hardeni
 
 ### Client Authentication (Firebase Auth)
 
-- Users authenticate with Google (`GoogleAuthProvider` with `prompt: select_account`) via `signInWithPopup` on Web and `signInWithProvider` on Android and iOS (`lib/services/nutrition_store.dart`).
+- Users authenticate with Google (`GoogleAuthProvider` with `prompt: select_account` and the `drive.file` scope, section 10) via `signInWithPopup` on Web and `signInWithProvider` on Android and iOS (`lib/services/nutrition_store.dart`).
 - On Web, `web/index.html` normalizes `127.0.0.1` to `localhost` to avoid OAuth domain mismatches during local development. If a popup is blocked inside an embedded preview, `NutritionStore` sets `popupFallbackNeeded` and `TodayScreen` instructs the user to open the app directly in a browser tab.
-- `FirestoreErrorInfo.logAndFormat` (`lib/firebase/firebase_config.dart`) suppresses user email addresses and debug console printing outside `kDebugMode` to prevent PII leakage in release builds.
+- `FirestoreErrorInfo.logAndFormat` (`lib/firebase/firebase_config.dart`) prints nothing outside `kDebugMode`. In a debug build the line holds only the operation and the collection, with every document id replaced (`Firestore Error: write mealEntries/{id}`, see `pathShape`): never the account id, the email address, a record id or the error's own text.
 
 ### Owner-Scoped Cloud Firestore Rules (`firestore.rules`)
 
@@ -46,7 +46,7 @@ All `/api/ai/*` routes except the public discovery manifest (`GET /api/ai/manife
 - **Modern SDK Targeting**: Compiles against API 37 and targets Android API 36 (`compileSdk = 37`, `targetSdk = 36`, `minSdk = 26`, Android 15/16+ compatible), inheriting latest Android runtime privacy and permission protections.
 - **No Cleartext Traffic**: `android:usesCleartextTraffic="false"` enforces TLS for all outbound Android network requests.
 - **No Cloud/ADB Backup Leakage**: `android:allowBackup="false"` prevents sensitive local app state from being extracted via Android backups.
-- **Least-Privilege Permissions**: Declares only `INTERNET`, `CAMERA` (with `android.hardware.camera` marked `android:required="false"`), `POST_NOTIFICATIONS`, and 7 strictly read-only Health Connect permissions (`READ_WEIGHT`, `READ_BODY_FAT`, `READ_LEAN_BODY_MASS`, `READ_HEIGHT`, `READ_BASAL_METABOLIC_RATE`, `READ_ACTIVE_CALORIES_BURNED`, `READ_STEPS`). No Health Connect write permissions or unnecessary device permissions are declared.
+- **Least-Privilege Permissions**: Declares only `INTERNET`, `CAMERA` (with `android.hardware.camera` marked `android:required="false"`), `POST_NOTIFICATIONS`, 7 read-only Health Connect permissions (`READ_WEIGHT`, `READ_BODY_FAT`, `READ_LEAN_BODY_MASS`, `READ_HEIGHT`, `READ_BASAL_METABOLIC_RATE`, `READ_ACTIVE_CALORIES_BURNED`, `READ_STEPS`), and 2 Health Connect write permissions (`WRITE_NUTRITION`, `WRITE_HYDRATION`) that are requested only when the person turns on "Write meals and water to Health Connect" (section 8). No other device permissions are declared.
 
 ### iOS 17 & 18 (`ios/Runner/Info.plist`, `ios/Runner.xcodeproj/project.pbxproj`)
 
@@ -135,11 +135,14 @@ Meal photos are stored as inline base64 data URLs on `mealEntries.photoDataUrl` 
   - Authenticated `/api/ai/*` responses default to `Cache-Control: no-store`.
 - **Network Binding**: Listens on `127.0.0.1` by default locally and binds `0.0.0.0` only on Cloud Run (`process.env.K_SERVICE`).
 
-## 8. Google Health Connect Privacy & Read-Only Consent
+## 8. Google Health Connect Privacy & Consent
 
-- **Strictly Read-Only Manifest & Runtime Scope**: Both `AndroidManifest.xml` (7 `READ_*` Health Connect permissions, zero write permissions) and `HealthConnectService.syncFromGoogleHealth()` (`HealthDataAccess.READ` only for the 8 types in `HealthConnectService.readTypes`) enforce read-only access.
+- **Reading is read-only**: `HealthConnectService.syncFromGoogleHealth()` requests `HealthDataAccess.READ` only, for the 8 types in `HealthConnectService.readTypes` (7 `READ_*` permissions in `AndroidManifest.xml`).
+- **Writing is opt-in and narrow**: nothing is written to Health Connect unless the person turns on "Write meals and water to Health Connect" in Profile (off by default, stored on the device only). Turning it on requests write access to nutrition and hydration and nothing else (`HealthConnectWriter.writeTypes`, backed by `WRITE_NUTRITION` and `WRITE_HYDRATION`). If either is declined the switch stays off. The app writes only its own meals and water totals and deletes only records it wrote, by their client record id.
+- **No account id in Health Connect**: client record ids (`twn_meal_<n>`, `twn_water_<date>`) leave out the Firebase account id, since other apps with read access can see them.
 - **Explicit OS Consent & Transparency**: `AndroidManifest.xml` wires both `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` (Android 13 and below) and `ViewPermissionUsageActivity` with `android.permission.START_VIEW_PERMISSION_USAGE` (Android 14+) so Android users can inspect and revoke permissions in the Health Connect system UI at any time.
 - **Data Minimization**: Only the latest body composition snapshot and today's activity summary are persisted into the user's private `bodyMetrics` collection (`{uid}_hc_{YYYY-MM-DD}`) in Firestore.
+- **Before publishing**: Google Play requires a health apps declaration and a privacy policy for apps that use Health Connect (see `docs/GOOGLE_SETUP.md`).
 
 ## 9. Automated Security Verification
 
@@ -156,3 +159,48 @@ Run all verification suites:
 flutter test --reporter expanded
 node --test test/server_security_test.mjs
 ```
+
+## 10. Google Drive Backup & Restore
+
+### Scope and token
+
+- **One scope**: `https://www.googleapis.com/auth/drive.file`. The app can see and change only the files and folders it created itself; it cannot list, read or change anything else in the person's Drive.
+- **Token in memory only**: the OAuth access token comes from the Google sign-in (`UserCredential.credential.accessToken`) and is held by `DriveAuth` in memory with the time it was obtained. It is never written to device storage, to Firestore or into a backup, and never logged or put in an error or status message. It is dropped on sign-out, on an account switch, when Drive answers `401`, and 55 minutes after it was obtained. No refresh token is requested or stored.
+- **No silent prompts**: with no token the status reads "Reconnect Google Drive" and only the button in Profile runs the Google flow again.
+- **Header only**: the token is sent only in the `Authorization` header to `www.googleapis.com` over HTTPS. Drive ids are checked against `^[A-Za-z0-9_-]{1,128}$` before they are put in a URL or query.
+- **One account at a time**: every sign-in, sign-out or account switch starts a new `DriveSession` generation. A backup, a look for a backup or a restore in progress stops at its next step: it asks Drive for nothing more (so the new account's token is never used for the previous account's files) and writes nothing more. The next account starts with no token, no pending restore offer and none of the previous account's "Not now" answer.
+
+### What a backup contains
+
+- The signed-in account's own records, as the app holds them: profile and goals (including display name and email), meals (with the small `<= 74 KB` EXIF-stripped thumbnail already synced to Firestore, never an original photo), daily water totals, body metrics, saved foods, and the ids of records deleted in the app.
+- **Never included**: the Drive access token, any Firebase token, the Gemini key (it stays in `SecureLocalSecretStore` on the device), macro alerts, device settings, and anything from Health Connect that was not saved as a body metric.
+- The file is plain JSON in the person's own Drive. Anyone they share that folder with can read it.
+
+### Strict decoding (`BackupCodec.decode`)
+
+A backup is used only if every check passes; otherwise the **whole file** is refused with a typed reason and nothing is changed:
+
+| Check | Refused as |
+| --- | --- |
+| Larger than 20 MiB (refused before it is parsed) | `tooLarge` |
+| Not UTF-8 JSON, empty, or cut short | `notJson` |
+| Not an object with exactly the expected keys; `app` is not `the-wong-nutrition`; a record with a missing, extra or wrongly typed field; a non-finite number; an impossible date or unreadable timestamp; a repeated id; a malformed `deleted` entry; more than 100,000 records in a list or 2,000 deletions | `wrongShape` |
+| `schemaVersion` is not `1` | `wrongSchemaVersion` |
+| `counts` does not match the lists | `countsMismatch` |
+| CRC-32 of the canonical payload does not match `checksum` | `badChecksum` |
+
+- The checksum detects damage and accidental edits. It is not a signature: someone who can write to the person's Drive folder could produce a valid file. That is why decoding does not trust the contents either.
+- **Sanitised on the way in**: every record is rebuilt through its model's `fromMap` (`InputSanitizer` bounds, control-character stripping, the `photoDataUrl` allowlist) before it is used.
+- **Never written larger than it can be read**: `BackupCodec.tryEncode` applies the same limits when writing. Photos are left out, oldest first, until the file fits; if the records alone do not fit, nothing is uploaded and the status says so.
+- **Another account's backup is refused whole**: when the profile in a backup names another account, or none of its meals, body metrics and saved foods carries the signed-in account's id, nothing in it is restored, the profile (name, email, goals) and water totals included.
+- **A timestamp is not believed beyond its backup**: a record stamped more than a day after the backup's own `createdAtUtc` never replaces the account's copy, so a crafted far-future date cannot overwrite a newer real record.
+- **Restore goes through the normal write paths**: restored records are written with the store's own methods, so `firestore.rules` (owner, id prefix, field lists, bounds, immutable fields) apply exactly as for any other write. Records whose id does not start with the signed-in account's id are never written, and the owner of every restored record is set to the signed-in account.
+- A newer record in the account is never overwritten by a backup. A deleted record is not brought back when the deletion is listed in any readable copy of the latest backup or known to the device (its own deletions and those it has seen in Drive, kept after they are backed up). One limit remains: a deletion made on a phone that has not backed up since is unknown everywhere else. The check after sign-in therefore does not offer a record that an account still in use lacks; "Restore from Google Drive" in Profile lists it, and restoring there brings it back.
+
+### Device-local settings (`LocalSettingsStore`)
+
+The two switches, the "Not now" answer, the deleted ids (pending and backed up), the ids of records waiting to be written to Health Connect, the last version of each day's water record and the burned calories by day are stored with `flutter_secure_storage` (same storage as the Gemini key), never in Firestore. Everything but the switches and the water versions is stored per account, each account's value beside the others' under its account id, and is never read for another account. The list waiting for Health Connect names records only (`meal/<id>`, `water/<date>`); it holds no name, amount or other content. When the permission to read active calories is refused, the saved burned figures are removed.
+
+### Tests
+
+`test/backup/`, `test/health/` and `test/acceptance/` cover the codec's refusals and size limits, the restore rules, the Drive client's failure mapping with a fake `http.Client`, token expiry, account switching at every step, per-account device settings, and that no token, key, email or record content appears in a backup's surroundings or in anything printed (`test/firebase/firestore_log_line_test.dart` for the debug line).
