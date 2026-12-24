@@ -254,10 +254,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       backgroundColor: context.colors.surface,
       builder: (_) => _GeminiKeySheet(
         initialKey: widget.store.photoAnalyzer.userGeminiApiKey,
+        onTestKey: widget.store.photoAnalyzer.testGeminiApiKey,
       ),
     );
     if (!mounted || saved == null) return;
-    final accepted = widget.store.photoAnalyzer.setUserGeminiApiKey(saved);
+    final accepted = await widget.store.photoAnalyzer.saveUserGeminiApiKey(saved);
+    if (!mounted) return;
     if (!accepted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -271,8 +273,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       SnackBar(
         content: Text(
           widget.store.photoAnalyzer.hasUserGeminiKey
-              ? 'Gemini Vision key saved for this session (never synced to cloud).'
-              : 'Cleared session Gemini Vision key. Using Smart Visual SG FoodID.',
+              ? 'Gemini Vision key saved securely on this device (never uploaded to cloud).'
+              : 'Cleared saved Gemini Vision key. Using Smart Visual SG FoodID.',
         ),
       ),
     );
@@ -783,7 +785,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Expanded(
                       child: Text(
                         store.photoAnalyzer.hasUserGeminiKey
-                            ? 'AI Meal Photo Vision: Gemini Key Active (Session)'
+                            ? 'AI Meal Photo Vision: Gemini Key Saved on Device'
                             : 'AI Meal Photo Vision: Smart Visual (Add Gemini Key)',
                         style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                       ),
@@ -894,8 +896,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 class _GeminiKeySheet extends StatefulWidget {
-  const _GeminiKeySheet({required this.initialKey});
+  const _GeminiKeySheet({
+    required this.initialKey,
+    required this.onTestKey,
+  });
   final String initialKey;
+  final Future<({bool ok, String message})> Function(String key) onTestKey;
 
   @override
   State<_GeminiKeySheet> createState() => _GeminiKeySheetState();
@@ -904,6 +910,8 @@ class _GeminiKeySheet extends StatefulWidget {
 class _GeminiKeySheetState extends State<_GeminiKeySheet> {
   late final TextEditingController _ctrl;
   bool _obscure = true;
+  bool _testing = false;
+  ({bool ok, String message})? _testResult;
 
   @override
   void initState() {
@@ -915,6 +923,25 @@ class _GeminiKeySheetState extends State<_GeminiKeySheet> {
   void dispose() {
     _ctrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _runKeyTest() async {
+    setState(() {
+      _testing = true;
+      _testResult = null;
+    });
+    try {
+      final res = await widget.onTestKey(_ctrl.text.trim());
+      if (!mounted) return;
+      setState(() => _testResult = res);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _testResult = (ok: false, message: 'Could not test Gemini key right now.');
+      });
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
   }
 
   @override
@@ -934,7 +961,7 @@ class _GeminiKeySheetState extends State<_GeminiKeySheet> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Optional: paste a Google AI Studio Gemini API key to enable full multimodal plate & ingredient identification. Stored only in memory for this session — never uploaded to cloud storage.',
+              'Optional: paste a Google AI Studio Gemini API key to enable full multimodal plate & ingredient identification. Saved securely on this device only (never uploaded to cloud; cleared on Sign Out).',
               style: TextStyle(fontSize: 12.5, color: context.colors.textSecondary),
             ),
             const SizedBox(height: 14),
@@ -943,6 +970,9 @@ class _GeminiKeySheetState extends State<_GeminiKeySheet> {
               obscureText: _obscure,
               autocorrect: false,
               enableSuggestions: false,
+              onChanged: (_) {
+                if (_testResult != null) setState(() => _testResult = null);
+              },
               decoration: InputDecoration(
                 labelText: 'Gemini API Key (optional)',
                 hintText: 'AIza...',
@@ -955,7 +985,61 @@ class _GeminiKeySheetState extends State<_GeminiKeySheet> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            if (_testResult != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: _testResult!.ok
+                      ? context.colors.accentSoft
+                      : context.colors.dangerContainer,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      _testResult!.ok
+                          ? Icons.check_circle_rounded
+                          : Icons.error_outline_rounded,
+                      size: 16,
+                      color: _testResult!.ok
+                          ? context.colors.accent
+                          : context.colors.onDangerContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _testResult!.message,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _testResult!.ok
+                              ? context.colors.accent
+                              : context.colors.onDangerContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _testing ? null : _runKeyTest,
+                icon: _testing
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(Icons.bolt_rounded, size: 17, color: context.colors.accent),
+                label: Text(_testing ? 'Testing Gemini Connection...' : 'Test Gemini Key'),
+              ),
+            ),
+            const SizedBox(height: 10),
             Row(
               children: [
                 if (widget.initialKey.isNotEmpty) ...[
