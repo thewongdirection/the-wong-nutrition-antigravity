@@ -948,7 +948,11 @@ class NutritionStore extends ChangeNotifier {
     final cleanBarcode = InputSanitizer.sanitizeBarcode(item.barcode);
     final docId = cleanBarcode.isNotEmpty
         ? '${uid}_bc_$cleanBarcode'
-        : '${uid}_food_${DateTime.now().microsecondsSinceEpoch}';
+        : user == null && item.id.isNotEmpty
+            // With cloud sync off the id follows the food's own, so saving
+            // the same food again replaces it.
+            ? (item.id.startsWith('${uid}_') ? item.id : '${uid}_food_${item.id}')
+            : '${uid}_food_${DateTime.now().microsecondsSinceEpoch}';
 
     if (_db != null && user != null) {
       try {
@@ -963,7 +967,10 @@ class NutritionStore extends ChangeNotifier {
         rethrow;
       }
     } else {
-      _savedFoods = [item, ..._savedFoods.where((f) => f.id != item.id)];
+      // Kept, as in the cloud, under an id that begins with the account, so
+      // that a backup of it can be restored.
+      final saved = FoodItem.fromCustomFoodMap(docId, item.toCustomFoodMap(uid));
+      _savedFoods = [saved, ..._savedFoods.where((f) => f.id != docId)];
       _safeNotify();
     }
     backup.noteChange();
