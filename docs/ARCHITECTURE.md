@@ -23,6 +23,10 @@ This document describes the application structure, multi-platform configuration 
 │   │   ├── image_thumbnail_compressor.dart # Dual-tier isolate JPEG compressor (<= 550 KB analysis + <= 74 KB EXIF-stripped thumb)
 │   │   ├── web_camera_bridge.dart         # Conditional JS-interop bridge (camera viewfinder + Web canvas JPEG compression)
 │   │   ├── health_connect_service.dart    # Android Health Connect read sync & FitnessGoalCalculator
+│   │   ├── health/                        # Writing meals & water to Health Connect (HealthWriter, HealthWriteService); see section 9
+│   │   ├── backup/                        # Google Drive backup & restore (BackupCodec, BackupService, RestorePlanner, RestoreService); see section 9
+│   │   ├── local_settings_store.dart      # LocalSettingsStore / SecureLocalSettingsStore / MemorySettingsStore (device-only settings)
+│   │   ├── device_settings.dart           # DeviceSettings: the two switches, the restore answer, pending deletions
 │   │   └── notification_service.dart      # MacroAlertEvaluator & flutter_local_notifications dispatcher
 │   ├── screens/
 │   │   ├── today_screen.dart              # Daily/Weekly intake ring, alerts, water, body strip, meal groups
@@ -39,6 +43,8 @@ This document describes the application structure, multi-platform configuration 
 │       ├── food_result_card.dart          # FoodResultCard: Log result with energy-split bar & springy quick add
 │       ├── macro_split_bar.dart           # MacroSplitBar: protein/carbs/fat share of a food's energy
 │       ├── barcode_scanner_sheet.dart     # MobileScanner camera + manual EAN/UPC lookup + sample barcodes
+│       ├── google_health_backup_card.dart # Profile card: Health Connect write switch, Drive backup switch, status, buttons
+│       ├── restore_sheet.dart             # What a Drive backup holds that the account lacks; Restore / Not now
 │       └── meal_photo_sheet.dart          # Direct rear camera capture + automatic AI vision breakdown & SG FoodID match
 ├── server.js                              # Node.js static web host, Open Food Facts proxy, AI Vision endpoint, MCP & AI REST API
 ├── firestore.rules                        # Owner-scoped Cloud Firestore security & strict schema validation rules
@@ -64,6 +70,7 @@ This document describes the application structure, multi-platform configuration 
 - Subscribes to `FirebaseAuth.instance.authStateChanges()`. When a user signs in, `_attachFirestoreListeners` opens 6 owner-scoped `.snapshots()` streams and clears local state on sign-out.
 - Supports offline/in-memory execution in tests via `NutritionStore(enableFirebase: false)`.
 - Any write action (`logFood`, `addWater`, `saveProfile`, `saveBodyMetric`, `syncHealthConnect`, `saveCustomFood`) invokes `_ensureAuthenticatedForWrite()` when Firebase is enabled, prompting Google Sign-In if signed out.
+- After its own write succeeds, each action tells `healthWrite` and `backup` (section 9). Those calls are not awaited and cannot throw, so they never affect the write.
 
 ## 2. Adaptive Layout, Orientation & Foldable Architecture
 
@@ -134,7 +141,7 @@ All six collections are top-level, strictly private per-user documents validated
 2. **Android Host Hooks**:
    - `MainActivity` extends `FlutterFragmentActivity`.
    - `AndroidManifest.xml` declares `<queries><package android:name="com.google.android.apps.healthdata" /></queries>`, the Android 13- rationale filter (`androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`), and the Android 14+ `ViewPermissionUsageActivity` alias (`android.intent.action.VIEW_PERMISSION_USAGE`).
-3. **Least-Privilege Read-Only Permission Request**: `syncFromGoogleHealth()` calls `_health.configure()`, verifies `isHealthConnectAvailable()`, and requests `HealthDataAccess.READ` exclusively for the 8 types in `HealthConnectService.readTypes` (backed by 7 read-only permissions in `AndroidManifest.xml`):
+3. **Least-Privilege Read-Only Permission Request** (the opt-in write path is separate; see section 9): `syncFromGoogleHealth()` calls `_health.configure()`, verifies `isHealthConnectAvailable()`, and requests `HealthDataAccess.READ` exclusively for the 8 types in `HealthConnectService.readTypes` (backed by 7 read-only permissions in `AndroidManifest.xml`):
    - **30-day body composition window (latest sample taken)**: `WEIGHT`, `BODY_FAT_PERCENTAGE`, `LEAN_BODY_MASS`, `BODY_MASS_INDEX`, `BASAL_ENERGY_BURNED`, `HEIGHT`.
    - **Start-of-day to now activity window (summed)**: `ACTIVE_ENERGY_BURNED`, plus `getTotalStepsInInterval` (`STEPS`).
 4. **Unit Normalization & Derived Fallbacks**:
@@ -286,3 +293,45 @@ MealPhotoSheet ("Take Photo" / "Gallery")
 - **`tools/call`**: Executes `runMcpTool(uid, params.name, params.arguments)` and returns `{ content: [{ type: "text", text: "<pretty-printed JSON>" }] }`.
 - **Error Handling**: Parse/size errors return JSON-RPC code `-32700` (HTTP `400` or `413`); non-object payloads return `-32600` (HTTP `400`); unknown methods or tools return `-32601`.
 - **Sorting & Token Efficiency**: `fetchUserNutritionData()` reads bounded owner-scoped snapshots (`mealEntries` 200, `bodyMetrics` 60, `hydrationLogs` 30, `macroAlerts` 40), sorts newest-first, slices to the requested limit, and strips `photoDataUrl` into `hasPhoto: boolean` so base64 images never bloat LLM context windows.
+
+## 9. Health Connect Writing, Google Drive Backup & Restore
+
+Three opt-in features sit beside the store. All three are off by default, none adds a field to any Firestore document, and a failure in any of them never fails or delays logging a meal. `NutritionStore` builds them and calls them after its own writes; each is behind an interface so tests use fakes.
+
+```text
+NutritionStore (logFood, deleteMeal, addWater, saveProfile, saveBodyMetric, saveCustomFood)
+ ├── healthWrite: HealthWriteService ──► HealthWriter ──► HealthConnectWriter (health plugin, Android)
+ ├── backup:      BackupService ──┐
+ └── restore:     RestoreService ─┴─► DriveSession ──► DriveAuth (token in memory)
+                                         │          └► DriveBackupClient ──► HttpDriveBackupClient (Drive v3 REST)
+                                         └── BackupDataSource ◄── StoreBackupSource (the store's records & restore writes)
+ DeviceSettings ──► LocalSettingsStore (flutter_secure_storage): the two switches, "Not now", pending deletions
+```
+
+### Writing meals and water to Health Connect (`lib/services/health/`)
+
+- **Switch**: "Write meals and water to Health Connect" in Profile. Turning it on calls `HealthWriter.requestWriteAccess()` (write access to `NUTRITION` and `WATER` only); unless both are granted the switch stays off. Not Android: the switch is disabled and says Health Connect is Android only. The setting is stored on the device (`DeviceSettings.healthWriteEnabled`).
+- **What is written**: `HealthRecordMapper` turns a `MealEntry` into a nutrition record (name, meal type, time, energy, protein, carbs, fat) and a day's water total into one hydration record. A meal logged for another day is placed at midday of that day. Deleting a meal removes its record; water back at zero removes the day's record.
+- **Idempotent by client record id**: every record is written with Health Connect's `clientRecordId` and `clientRecordVersion` (`Health.writeMeal`, `Health.writeHealthData`). Health Connect replaces a record with the same id and a lower version and ignores one whose version is not higher, so a retry or a re-sync never adds a copy. Meals use version `1` (a logged meal never changes); the day's water uses the time of the change in milliseconds, so the latest total wins. Deletes use `Health.deleteByClientRecordId`, so no Health Connect record id is stored anywhere. The id is the app's record id without the account id in front (`twn_meal_<n>`, `twn_water_<date>`), because other apps with read access can see it.
+- The read sync in section 4 is unchanged.
+
+### Backing up to Google Drive (`lib/services/backup/`)
+
+- **Scope and token**: the Google sign-in asks for `https://www.googleapis.com/auth/drive.file` (only files this app creates). `signInWithGoogle` reads the OAuth access token from the returned credential and hands it to `DriveAuth`, which keeps it **in memory only**, with the time it was obtained; it is treated as expired after 55 minutes. After an app restart (the Firebase session persists, the token does not) or a `401`, the status reads "Reconnect Google Drive" and the Profile button runs the provider flow again (`reauthenticateWithProvider`, `reauthenticateWithPopup` on web). Nothing prompts by itself.
+- **Files**: folder `The Wong Nutrition`; `nutrition-backup.json` (latest) and one `nutrition-backup-YYYY-MM-DD.json` per day (device-local date), replaced in place on later runs that day; the newest 7 dated copies are kept.
+- **When**: with the switch on, 20 seconds after the last change (debounced), and on "Back up now". A change that arrives during a run triggers one more run.
+- **`DriveBackupClient`**: find-or-create folder, list, download, upload/replace, delete. `HttpDriveBackupClient` takes an injected `http.Client`; a `429` or `5xx` is retried once after 2 s; `401`, `403`, `404`, timeouts, no connection and unreadable answers each come back as a typed `DriveFailure`. Nothing is thrown to the UI and no failure carries a token or file contents.
+- **`BackupCodec`**: versioned JSON `{schemaVersion, createdAtUtc, app, counts, profile, meals, hydration, bodyMetrics, savedFoods, deleted, checksum}` built from the models' own `toMap`. `checksum` is a CRC-32 (plain Dart, `crc32.dart`) of every other key in canonical form (`canonical_json.dart`: sorted keys, whole numbers without a fraction, so the web and the Dart VM agree). Meal photos are the small synced thumbnails only, newest first up to a 14 MB budget, so a file always stays under the 20 MB cap. Decoding rules are in `docs/SECURITY.md`.
+- **Deleted records**: a meal deleted in the app is recorded as `{collection, id, deletedAtUtc}`. `TombstoneLog` keeps it on the device until a backup holds it (so it survives a restart with no Drive token); each backup carries forward the previous backup's list and keeps the newest 2000.
+- **Status**: `BackupService.status` is a `ValueListenable<BackupStatus>`: unavailable (cloud sync off), signed out, off, needs reconnect, backing up, last backed up at, or failed with a plain reason.
+
+### Restore (`RestorePlanner`, `RestoreService`, `lib/widgets/restore_sheet.dart`)
+
+- **After a sign-in** made in the app, once the first answer has arrived for the profile, meals, water, body metrics and saved foods (or after 10 s), the store sets `signInNotice` ("Loaded 42 meals from 3 Nov to 24 Dec from your account", shown once as a snackbar) and, when a Drive token is available, `RestoreService.checkAfterSignIn()` reads the backup. A session restored at app start has no token and does not check; "Restore from Google Drive" in Profile checks on demand.
+- **`RestorePlanner`** (pure): by record id, a record the account lacks is restored; one both sides have is restored only when the backup's timestamp is strictly later in UTC (equal or unreadable times keep the account's copy); anything in the backup's `deleted` list or deleted on this device since is left out; a record whose id does not start with this account's id is left out. A meal's time is its immutable `loggedAt`, so a meal both sides have is never rewritten. Saved foods carry no time and are restored only when missing. Water is matched by day and compared by `updatedAt`.
+- **Restoring** writes only the planned records through the store's own write paths (`restoreMeal`, `restoreHydration`, `restoreBodyMetric`, `restoreProfile`, `restoreSavedFood`), so `InputSanitizer` bounds and `firestore.rules` apply. Each record keeps its id and the plan is recomputed from the current account at the start, so an interrupted restore continues without duplicates. The sheet shows progress and ends with "Restored N records" or how many were written before it stopped.
+- **"Not now"** stores that backup's checksum for that account; the sign-in check does not ask again until the backup changes.
+- **Damaged backup**: the latest file failing any decode check shows "The backup could not be read, nothing was changed" and the newest readable dated copy is offered instead.
+- **Account changes**: `DriveSession` starts a new generation on every sign-in, sign-out or switch, clearing the token and folder. A backup or restore in progress checks the generation after every wait and writes nothing more; the pending offer and notice are cleared; an offer is tied to the account it was found for; the "Not now" answer and pending deletions are stored per account.
+
+Setup steps for the Google Cloud project are in [docs/GOOGLE_SETUP.md](GOOGLE_SETUP.md).
