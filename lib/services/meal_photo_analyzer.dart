@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/sg_food_id_catalog.dart';
 import '../models/nutrition_models.dart';
+import 'local_key_storage.dart';
 
 String _cleanSingleLine(String? input, {int maxLength = 160, String fallback = ''}) {
   final raw = (input ?? '')
@@ -66,6 +67,8 @@ class MealPhotoAnalysisResult {
     required this.confidence,
     required this.analyzerMode,
     required this.sourceLabel,
+    this.modelUsed = '',
+    this.diagnosticMessage,
     this.items = const [],
     this.visualCues = const [],
     this.alternatives = const [],
@@ -85,6 +88,12 @@ class MealPhotoAnalysisResult {
   /// 'gemini-vision' (cloud AI) or 'on-device-visual' (local pixel + SG FoodID match)
   final String analyzerMode;
   final String sourceLabel;
+
+  /// Exact model ID used (e.g., 'gemini-2.5-flash') when Cloud AI succeeded.
+  final String modelUsed;
+
+  /// Safe user-facing reason when Gemini Vision failed and fell back to local estimate.
+  final String? diagnosticMessage;
   final List<AnalyzedMealComponent> items;
   final List<String> visualCues;
   final List<FoodItem> alternatives;
@@ -95,6 +104,7 @@ class MealPhotoAnalysisResult {
   /// Parses & sanitizes a JSON response from Gemini Vision or `/api/food/analyze-photo`.
   factory MealPhotoAnalysisResult.fromAiJson(
     Map<String, dynamic> map, {
+    String modelUsed = 'gemini-2.5-flash',
     List<FoodItem> fallbackAlternatives = const [],
   }) {
     final dishName = _cleanSingleLine(
@@ -132,6 +142,12 @@ class MealPhotoAnalysisResult {
       ),
     ].take(6).toList();
 
+    final resolvedModel = _cleanSingleLine(
+      map['modelUsed']?.toString(),
+      maxLength: 60,
+      fallback: modelUsed,
+    );
+
     return MealPhotoAnalysisResult(
       dishName: dishName,
       servingLabel: servingLabel,
@@ -141,9 +157,10 @@ class MealPhotoAnalysisResult {
       fatG: InputSanitizer.clampDouble(InputSanitizer.safeNum(map['fatG']), 0, 1000),
       confidence: confidence,
       analyzerMode: 'gemini-vision',
+      modelUsed: resolvedModel,
       sourceLabel: sgMatches.isNotEmpty
-          ? 'AI Vision · Matched HPB SG FoodID'
-          : 'AI Vision Analysis',
+          ? 'Gemini Vision ($resolvedModel) · HPB SG FoodID'
+          : 'Gemini Vision ($resolvedModel)',
       items: items,
       visualCues: items.map((e) => '${e.name} (${e.calories.round()} kcal)').toList(),
       alternatives: mergedAlts,
@@ -253,29 +270,90 @@ class VisualPlateSignature {
 /// Automatically identifies meals & nutritional values from captured photos.
 ///
 /// Pipeline:
-/// 1. Hosted Cloud Vision API (`POST /api/food/analyze-photo`) when available.
-/// 2. Optional user-provided Gemini API Key (kept strictly in-memory for this session).
-/// 3. On-device pixel signature + HPB SG FoodID smart visual matcher (works 100% offline).
+/// 1. Hosted Cloud Vision API (`POST /api/food/analyze-photo`) when server key is configured.
+/// 2. User-provided Gemini API Key (stored strictly in encrypted local device storage) with
+///    structured JSON schema, thinking-part filtering, and multi-model fallback.
+/// 3. On-device pixel signature + HPB SG FoodID fallback (with explicit diagnostic reporting).
 class MealPhotoAnalyzerService {
   MealPhotoAnalyzerService({
     http.Client? client,
     String? apiBaseUrl,
+    LocalSecretStore? secretStore,
   })  : _ownsClient = client == null,
         _client = client ?? http.Client(),
-        _apiBaseUrl = apiBaseUrl ?? _defaultBaseUrl();
+        _apiBaseUrl = apiBaseUrl ?? _defaultBaseUrl(),
+        _secretStore = secretStore ?? SecureLocalSecretStore();
+
+  /// Ordered Gemini multimodal models tried automatically if a model returns 404/429/503.
+  static const List<String> geminiModelChain = [
+    'gemini-2.5-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash-lite',
+  ];
+
+  static const Map<String, dynamic> _mealResponseSchema = {
+    'type': 'OBJECT',
+    'properties': {
+      'dishName': {'type': 'STRING'},
+      'servingLabel': {'type': 'STRING'},
+      'confidence': {
+        'type': 'STRING',
+        'enum': ['high', 'medium', 'low'],
+      },
+      'calories': {'type': 'NUMBER'},
+      'proteinG': {'type': 'NUMBER'},
+      'carbsG': {'type': 'NUMBER'},
+      'fatG': {'type': 'NUMBER'},
+      'notes': {'type': 'STRING'},
+      'items': {
+        'type': 'ARRAY',
+        'items': {
+          'type': 'OBJECT',
+          'properties': {
+            'name': {'type': 'STRING'},
+            'portion': {'type': 'STRING'},
+            'calories': {'type': 'NUMBER'},
+            'proteinG': {'type': 'NUMBER'},
+            'carbsG': {'type': 'NUMBER'},
+            'fatG': {'type': 'NUMBER'},
+          },
+          'required': ['name', 'portion', 'calories', 'proteinG', 'carbsG', 'fatG'],
+        },
+      },
+    },
+    'required': [
+      'dishName',
+      'servingLabel',
+      'confidence',
+      'calories',
+      'proteinG',
+      'carbsG',
+      'fatG',
+      'items',
+    ],
+  };
 
   final bool _ownsClient;
   final http.Client _client;
   final String _apiBaseUrl;
+  final LocalSecretStore _secretStore;
 
-  /// Optional in-memory user Gemini API key (configured in Profile -> AI Meal Vision).
-  /// Never serialized to Firestore or logs.
+  /// Optional user Gemini API key stored strictly locally on-device (Android Keystore /
+  /// iOS Keychain / encrypted browser storage). Never serialized to Firestore or logs.
   String _userGeminiApiKey = '';
 
   String get userGeminiApiKey => _userGeminiApiKey;
   bool get hasUserGeminiKey => _userGeminiApiKey.trim().isNotEmpty;
 
-  /// Sets or clears the session-only Gemini API key. Returns `false` if rejected.
+  /// Loads any previously saved local Gemini API key on app startup.
+  Future<void> loadSavedGeminiKey() async {
+    final stored = await _secretStore.readGeminiKey();
+    if (stored.isNotEmpty) {
+      setUserGeminiApiKey(stored);
+    }
+  }
+
+  /// Sets or clears the in-memory Gemini API key. Returns `false` if malformed.
   bool setUserGeminiApiKey(String key) {
     final trimmed = key.trim();
     if (trimmed.isEmpty) {
@@ -287,6 +365,23 @@ class MealPhotoAnalyzerService {
     }
     _userGeminiApiKey = trimmed;
     return true;
+  }
+
+  /// Validates and persists (or clears) the Gemini API key in encrypted local device storage.
+  Future<bool> saveUserGeminiApiKey(String key) async {
+    if (!setUserGeminiApiKey(key)) return false;
+    if (_userGeminiApiKey.isEmpty) {
+      await _secretStore.deleteGeminiKey();
+    } else {
+      await _secretStore.writeGeminiKey(_userGeminiApiKey);
+    }
+    return true;
+  }
+
+  /// Wipes both in-memory and locally stored Gemini API key (e.g., on explicit sign-out).
+  Future<void> clearSavedGeminiKey() async {
+    _userGeminiApiKey = '';
+    await _secretStore.deleteGeminiKey();
   }
 
   void dispose() {
@@ -301,6 +396,56 @@ class MealPhotoAnalyzerService {
       return Uri.base.origin;
     }
     return 'https://the-wong-nutrition-213156694721.asia-southeast1.run.app';
+  }
+
+  /// Verifies a Gemini API key directly against the Gemini API and returns a crisp status.
+  Future<({bool ok, String message})> testGeminiApiKey(String rawKey) async {
+    final apiKey = rawKey.trim();
+    if (apiKey.isEmpty ||
+        apiKey.length > 128 ||
+        RegExp(r'[\s\x00-\x1F\x7F]').hasMatch(apiKey)) {
+      return (ok: false, message: 'Invalid API key format (no spaces or line breaks).');
+    }
+
+    String lastError = 'Could not reach Gemini API.';
+    for (final model in geminiModelChain) {
+      try {
+        final uri = Uri.https(
+          'generativelanguage.googleapis.com',
+          '/v1beta/models/$model:generateContent',
+        );
+        final response = await _client
+            .post(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey,
+              },
+              body: jsonEncode({
+                'contents': [
+                  {
+                    'parts': [
+                      {'text': 'Reply with OK'},
+                    ],
+                  },
+                ],
+                'generationConfig': {'maxOutputTokens': 8},
+              }),
+            )
+            .timeout(const Duration(seconds: 12));
+
+        if (response.statusCode == 200) {
+          return (ok: true, message: 'Connected! Gemini Vision ready ($model).');
+        }
+        lastError = _formatGeminiHttpError(response.statusCode, response.body);
+        if (response.statusCode == 400 || response.statusCode == 401 || response.statusCode == 403) {
+          return (ok: false, message: lastError);
+        }
+      } catch (err) {
+        lastError = _formatNetworkError(err);
+      }
+    }
+    return (ok: false, message: lastError);
   }
 
   /// Runs automatic multi-tier analysis on captured [imageBytes].
@@ -321,9 +466,10 @@ class MealPhotoAnalyzerService {
       filenameHint: filenameHint,
     );
 
-    // Avoid guaranteed HTTP 413 uploads when payload exceeds backend 2 MB cap.
+    String? diagnostic;
+
+    // Tier 1A: Hosted backend Vision endpoint (/api/food/analyze-photo)
     if (base64Image.length <= 1950000) {
-      // Tier 1A: Hosted backend Vision endpoint (/api/food/analyze-photo)
       final serverResult = await _tryServerAnalyze(
         base64Image: base64Image,
         mimeType: safeMime,
@@ -333,22 +479,45 @@ class MealPhotoAnalyzerService {
         fallbackAlternatives: localResult.alternatives,
       );
       if (serverResult != null) return serverResult;
+    }
 
-      // Tier 1B: Optional direct user Gemini Vision key (when entered in Profile)
-      if (hasUserGeminiKey) {
-        final directResult = await _tryDirectGeminiAnalyze(
+    // Tier 1B: Direct user Gemini Vision key (when entered in Profile)
+    if (hasUserGeminiKey) {
+      if (base64Image.length > 4500000) {
+        diagnostic = 'Photo was still too large (>3.3 MB) after compression.';
+      } else {
+        final direct = await _tryDirectGeminiAnalyze(
           base64Image: base64Image,
           mimeType: safeMime,
           mealType: mealType,
           apiKey: _userGeminiApiKey,
           fallbackAlternatives: localResult.alternatives,
         );
-        if (directResult != null) return directResult;
+        if (direct.result != null) return direct.result!;
+        diagnostic = direct.error;
       }
     }
 
-    // Tier 2: Offline / zero-config on-device visual + SG FoodID match
-    return localResult;
+    // Tier 2: Offline / fallback visual estimate with explicit diagnostic explanation
+    return MealPhotoAnalysisResult(
+      dishName: localResult.dishName,
+      servingLabel: localResult.servingLabel,
+      calories: localResult.calories,
+      proteinG: localResult.proteinG,
+      carbsG: localResult.carbsG,
+      fatG: localResult.fatG,
+      confidence: localResult.confidence,
+      analyzerMode: localResult.analyzerMode,
+      modelUsed: 'offline-color-heuristic',
+      sourceLabel: localResult.sourceLabel,
+      diagnosticMessage: diagnostic,
+      items: localResult.items,
+      visualCues: localResult.visualCues,
+      alternatives: localResult.alternatives,
+      notes: diagnostic != null
+          ? 'Gemini Vision did not complete ($diagnostic). Showing offline estimate — verify your key in Profile → AI Meal Photo Vision.'
+          : localResult.notes,
+    );
   }
 
   Future<MealPhotoAnalysisResult?> _tryServerAnalyze({
@@ -394,72 +563,127 @@ class MealPhotoAnalyzerService {
     }
   }
 
-  Future<MealPhotoAnalysisResult?> _tryDirectGeminiAnalyze({
+  Future<({MealPhotoAnalysisResult? result, String? error})> _tryDirectGeminiAnalyze({
     required String base64Image,
     required String mimeType,
     required MealType mealType,
     required String apiKey,
     required List<FoodItem> fallbackAlternatives,
   }) async {
-    try {
-      final uri = Uri.https(
-        'generativelanguage.googleapis.com',
-        '/v1beta/models/gemini-2.5-flash:generateContent',
-      );
-      final payload = {
-        'contents': [
-          {
-            'parts': [
-              {
-                'text':
-                    'You are a certified Singapore & international nutritionist. Analyze this ${mealType.label.toLowerCase()} meal photo. '
-                    'Identify the dish (preferring Singapore HPB SG FoodID dish names when it is a local hawker or Asian meal) and estimate realistic portion nutrition. '
-                    'Return ONLY valid JSON with keys: dishName (string), servingLabel (string), confidence ("high"|"medium"|"low"), '
-                    'calories (number), proteinG (number), carbsG (number), fatG (number), notes (string), '
-                    'items (array of {name, portion, calories, proteinG, carbsG, fatG}).',
-              },
-              {
-                'inline_data': {
-                  'mime_type': mimeType,
-                  'data': base64Image,
-                },
-              },
-            ],
-          },
-        ],
-        'generationConfig': {
-          'responseMimeType': 'application/json',
-          'temperature': 0.2,
-        },
-      };
+    final prompt =
+        'You are an expert registered dietitian and visual food recognition specialist. '
+        'Carefully inspect EVERY visible food and drink item in this ${mealType.label.toLowerCase()} photo. '
+        'Identify the ACTUAL cuisine and exact dishes/drinks visible (whether Japanese, Western, Chinese, Korean, dessert, tea/coffee, fruit, or Singapore hawker food — do NOT guess Singapore hawker dishes unless they are genuinely shown in the photo). '
+        'Only use Singapore HPB SG FoodID dish names when the meal is genuinely a Singapore hawker/kopitiam dish. '
+        'Break down each distinct item visible on the tray/plate/bowl in `items` with realistic visible portion sizes, and ensure total calories/proteinG/carbsG/fatG match the sum of `items`. '
+        'Return ONLY valid JSON matching the schema.';
 
-      final response = await _client
-          .post(
-            uri,
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': apiKey,
+    final payload = {
+      'contents': [
+        {
+          'parts': [
+            {'text': prompt},
+            {
+              'inline_data': {
+                'mime_type': mimeType,
+                'data': base64Image,
+              },
             },
-            body: jsonEncode(payload),
-          )
-          .timeout(const Duration(seconds: 20));
+          ],
+        },
+      ],
+      'generationConfig': {
+        'responseMimeType': 'application/json',
+        'responseSchema': _mealResponseSchema,
+        'temperature': 0.2,
+      },
+    };
 
-      if (response.statusCode != 200) return null;
-      final data = jsonDecode(response.body);
-      final text = data?['candidates']?[0]?['content']?['parts']?[0]?['text']?.toString();
-      if (text == null || text.isEmpty) return null;
-      final parsed = parseStructuredAiText(text);
-      if (parsed == null) return null;
-      return MealPhotoAnalysisResult.fromAiJson(
-        parsed,
-        fallbackAlternatives: fallbackAlternatives,
-      );
-    } catch (_) {
-      return null;
+    String? lastError;
+    for (final model in geminiModelChain) {
+      try {
+        final uri = Uri.https(
+          'generativelanguage.googleapis.com',
+          '/v1beta/models/$model:generateContent',
+        );
+
+        final response = await _client
+            .post(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey,
+              },
+              body: jsonEncode(payload),
+            )
+            .timeout(const Duration(seconds: 25));
+
+        if (response.statusCode != 200) {
+          lastError = _formatGeminiHttpError(response.statusCode, response.body);
+          // Auth/invalid key errors won't succeed on another model — surface immediately.
+          if (response.statusCode == 400 ||
+              response.statusCode == 401 ||
+              response.statusCode == 403) {
+            return (result: null, error: lastError);
+          }
+          continue;
+        }
+
+        final data = jsonDecode(response.body);
+        final text = extractGeminiResponseText(data);
+        if (text == null || text.isEmpty) {
+          lastError = 'Gemini ($model) returned an empty response.';
+          continue;
+        }
+        final parsed = parseStructuredAiText(text);
+        if (parsed == null) {
+          lastError = 'Gemini ($model) returned unreadable JSON.';
+          continue;
+        }
+        return (
+          result: MealPhotoAnalysisResult.fromAiJson(
+            parsed,
+            modelUsed: model,
+            fallbackAlternatives: fallbackAlternatives,
+          ),
+          error: null,
+        );
+      } catch (err) {
+        lastError = _formatNetworkError(err);
+      }
     }
+
+    return (result: null, error: lastError ?? 'Gemini Vision request failed.');
   }
 
-  /// Extracts a JSON map safely from model text (handling optional markdown fences).
+  /// Extracts the final non-thought text part from a Gemini `generateContent` response.
+  /// Handles Gemini 2.5 / 3 thinking models that emit `{thought: true, text: "..."}` before JSON.
+  static String? extractGeminiResponseText(dynamic data) {
+    if (data is! Map) return null;
+    final candidates = data['candidates'];
+    if (candidates is! List || candidates.isEmpty) return null;
+    final first = candidates.first;
+    if (first is! Map) return null;
+    final content = first['content'];
+    if (content is! Map) return null;
+    final parts = content['parts'];
+    if (parts is! List || parts.isEmpty) return null;
+
+    String? bestNonThought;
+    String? fallbackAny;
+    for (final part in parts) {
+      if (part is! Map) continue;
+      final text = part['text']?.toString();
+      if (text == null || text.trim().isEmpty) continue;
+      fallbackAny = text;
+      if (part['thought'] != true) {
+        bestNonThought = text;
+      }
+    }
+    return bestNonThought ?? fallbackAny;
+  }
+
+  /// Extracts a JSON map safely from model text (handling markdown fences or wrapper prose).
   static Map<String, dynamic>? parseStructuredAiText(String raw) {
     var cleaned = raw.trim();
     if (cleaned.startsWith('```')) {
@@ -471,8 +695,42 @@ class MealPhotoAnalyzerService {
     try {
       final decoded = jsonDecode(cleaned);
       if (decoded is Map<String, dynamic>) return decoded;
-    } catch (_) {}
+    } catch (_) {
+      final start = cleaned.indexOf('{');
+      final end = cleaned.lastIndexOf('}');
+      if (start >= 0 && end > start) {
+        try {
+          final slice = jsonDecode(cleaned.substring(start, end + 1));
+          if (slice is Map<String, dynamic>) return slice;
+        } catch (_) {}
+      }
+    }
     return null;
+  }
+
+  static String _formatGeminiHttpError(int statusCode, String body) {
+    try {
+      final decoded = jsonDecode(body);
+      final errObj = decoded is Map ? decoded['error'] : null;
+      final apiMsg = errObj is Map ? errObj['message']?.toString() : null;
+      if (apiMsg != null && apiMsg.trim().isNotEmpty) {
+        final scrubbed = apiMsg.replaceAll(RegExp(r'AIza[0-9A-Za-z\-_]{10,}'), '[REDACTED]');
+        return 'HTTP $statusCode: ${_cleanSingleLine(scrubbed, maxLength: 110)}';
+      }
+    } catch (_) {}
+    if (statusCode == 400 || statusCode == 403) {
+      return 'HTTP $statusCode: API key rejected — check your Gemini key in Google AI Studio.';
+    }
+    if (statusCode == 429) {
+      return 'HTTP 429: Gemini rate limit reached — wait a few seconds and retry.';
+    }
+    return 'HTTP $statusCode from Gemini API.';
+  }
+
+  static String _formatNetworkError(Object err) {
+    final s = err.toString().toLowerCase();
+    if (s.contains('timeout')) return 'Request timed out.';
+    return 'Network error reaching Gemini API.';
   }
 
   /// On-device visual pixel analysis + HPB SG FoodID candidate ranking (100% offline capable).
@@ -602,7 +860,8 @@ class MealPhotoAnalyzerService {
       fatG: best.fatG,
       confidence: matchedByHint ? 'medium' : 'low',
       analyzerMode: 'on-device-visual',
-      sourceLabel: 'Smart Visual · HPB SG FoodID Match',
+      modelUsed: 'offline-color-heuristic',
+      sourceLabel: 'Offline Estimate · HPB SG FoodID',
       items: [
         AnalyzedMealComponent(
           name: best.name,
@@ -616,7 +875,7 @@ class MealPhotoAnalyzerService {
       visualCues: signature.describeCues(),
       alternatives: top,
       notes:
-          'Estimated on-device from visual cues & HPB SG FoodID. Pick a chip below to refine, or add a free Gemini API key in Profile for full AI plate breakdown.',
+          'Offline color estimate only (no Gemini Vision key active). Add your Gemini API key in Profile → AI Meal Photo Vision for true AI food recognition.',
     );
   }
 
