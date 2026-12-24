@@ -51,7 +51,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       constraints: const BoxConstraints(maxWidth: 560),
       builder: (ctx) => SafeArea(
         top: false,
@@ -72,9 +72,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'Saves to your synced cloud profile and adapts daily & weekly macro targets when Health Connect auto-adapt is enabled.',
-                  style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 12.5, color: context.colors.textSecondary),
                 ),
                 const SizedBox(height: 14),
                 Row(
@@ -211,11 +211,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.circle, size: 8, color: AppColors.emerald),
-                    SizedBox(width: 8),
-                    Expanded(
+                    Icon(Icons.circle, size: 8, color: context.colors.accent),
+                    const SizedBox(width: 8),
+                    const Expanded(
                       child: Text(
                         'Daily Calories',
                         overflow: TextOverflow.ellipsis,
@@ -243,16 +243,16 @@ class _InsightsScreenState extends State<InsightsScreen> {
                             style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
                           ),
                           const SizedBox(width: 6),
-                          const Text(
+                          Text(
                             'kcal avg',
-                            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                            style: TextStyle(color: context.colors.textSecondary, fontSize: 13),
                           ),
                         ],
                       ),
                       Text(
                         'Goal: ${fmt.format(profile.dailyCalorieGoal)}',
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
+                        style: TextStyle(
+                          color: context.colors.textSecondary,
                           fontSize: 12,
                         ),
                       ),
@@ -281,11 +281,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Daily Avg',
                         style: TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.textSecondary,
+                          color: context.colors.textSecondary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -306,8 +306,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
                           color: pctVsGoal > 0
-                              ? AppColors.dangerSoft
-                              : AppColors.emeraldSoft,
+                              ? context.colors.dangerSoft
+                              : context.colors.accentSoft,
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
@@ -317,8 +317,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
                             color: pctVsGoal > 0
-                                ? AppColors.dangerRed
-                                : AppColors.emerald,
+                                ? context.colors.danger
+                                : context.colors.accent,
                           ),
                         ),
                       ),
@@ -335,11 +335,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Protein Hit',
                         style: TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.textSecondary,
+                          color: context.colors.textSecondary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -358,19 +358,19 @@ class _InsightsScreenState extends State<InsightsScreen> {
                       const SizedBox(height: 8),
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.check_circle_rounded,
                             size: 14,
-                            color: AppColors.emerald,
+                            color: context.colors.accent,
                           ),
                           const SizedBox(width: 5),
                           Expanded(
                             child: Text(
                               '${((proteinHits / _rangeDays) * 100).round()}% consistency',
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11.5,
-                                color: AppColors.textSecondary,
+                                color: context.colors.textSecondary,
                               ),
                             ),
                           ),
@@ -402,7 +402,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   label: 'Weekly Calories',
                   consumed: weekly.calories,
                   goal: profile.weeklyCalorieGoal,
-                  color: AppColors.emerald,
+                  color: context.colors.accent,
                   unit: ' kcal',
                 ),
                 const SizedBox(height: 12),
@@ -410,21 +410,21 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   label: 'Weekly Protein',
                   consumed: weekly.proteinG,
                   goal: profile.weeklyProteinGoal,
-                  color: AppColors.proteinBlue,
+                  color: context.colors.protein,
                 ),
                 const SizedBox(height: 12),
                 MacroProgressRow(
                   label: 'Weekly Carbs',
                   consumed: weekly.carbsG,
                   goal: profile.weeklyCarbsGoal,
-                  color: AppColors.carbsAmber,
+                  color: context.colors.carbs,
                 ),
                 const SizedBox(height: 12),
                 MacroProgressRow(
                   label: 'Weekly Fat',
                   consumed: weekly.fatG,
                   goal: profile.weeklyFatGoal,
-                  color: AppColors.fatCoral,
+                  color: context.colors.fat,
                 ),
               ],
             ),
@@ -445,10 +445,10 @@ class _InsightsScreenState extends State<InsightsScreen> {
               children: [
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.monitor_weight_outlined,
                       size: 18,
-                      color: AppColors.proteinBlue,
+                      color: context.colors.protein,
                     ),
                     const SizedBox(width: 8),
                     const Expanded(
@@ -478,15 +478,15 @@ class _InsightsScreenState extends State<InsightsScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: AppColors.proteinBlue.withValues(alpha: 0.16),
+                        color: context.colors.protein.withValues(alpha: 0.16),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
                         'Target: ${profile.targetWeightKg.toStringAsFixed(1)} kg · ${profile.fitnessGoalMode.label}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.proteinBlue,
+                          color: context.colors.protein,
                         ),
                       ),
                     ),
@@ -513,9 +513,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   store.isSignedIn
                       ? 'Synced to Google account: ${store.user?.email ?? 'Signed in'}'
                       : 'Sign in with Google to save Health Connect body composition to your account.',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.textSecondary,
+                    color: context.colors.textSecondary,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -529,9 +529,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
                             height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(
+                        : Icon(
                             Icons.health_and_safety_outlined,
-                            color: AppColors.emerald,
+                            color: context.colors.accent,
                           ),
                     label: Text(
                       _syncingHealth
@@ -557,7 +557,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   store.isSignedIn
                       ? Icons.cloud_done_outlined
                       : Icons.cloud_off_outlined,
-                  color: store.isSignedIn ? AppColors.emerald : AppColors.textSecondary,
+                  color: store.isSignedIn ? context.colors.accent : context.colors.textSecondary,
                   size: 20,
                 ),
                 const SizedBox(width: 10),
@@ -585,7 +585,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
           spacing: 10,
           runSpacing: 8,
           children: [
-            const Column(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
@@ -594,11 +594,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1.2,
-                    color: AppColors.emerald,
+                    color: context.colors.accent,
                   ),
                 ),
-                SizedBox(height: 4),
-                Text(
+                const SizedBox(height: 4),
+                const Text(
                   'Insights',
                   style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
                 ),
@@ -648,7 +648,7 @@ class _CompPill extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           label,
-          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 11, color: context.colors.textSecondary),
         ),
       ],
     );

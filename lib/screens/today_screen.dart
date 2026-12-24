@@ -77,13 +77,13 @@ class _TodayScreenState extends State<TodayScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
                       color: alert.severity == 'exceeded'
-                          ? AppColors.dangerSoft
-                          : AppColors.warningAmber.withValues(alpha: 0.16),
+                          ? context.colors.dangerSoft
+                          : context.colors.warning.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
                         color: (alert.severity == 'exceeded'
-                                ? AppColors.dangerRed
-                                : AppColors.warningAmber)
+                                ? context.colors.danger
+                                : context.colors.warning)
                             .withValues(alpha: 0.45),
                       ),
                     ),
@@ -95,8 +95,8 @@ class _TodayScreenState extends State<TodayScreen> {
                               : Icons.warning_amber_rounded,
                           size: 18,
                           color: alert.severity == 'exceeded'
-                              ? AppColors.dangerRed
-                              : AppColors.warningAmber,
+                              ? context.colors.danger
+                              : context.colors.warning,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -138,10 +138,10 @@ class _TodayScreenState extends State<TodayScreen> {
                     children: [
                       Text(
                         _showWeekly ? 'Weekly Budget' : 'Daily Intake',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.textSecondary,
+                          color: context.colors.textSecondary,
                         ),
                       ),
                       SegmentedButton<bool>(
@@ -171,21 +171,21 @@ class _TodayScreenState extends State<TodayScreen> {
                   label: 'Protein',
                   consumed: totals.proteinG,
                   goal: proGoal,
-                  color: AppColors.proteinBlue,
+                  color: context.colors.protein,
                 ),
                 const SizedBox(height: 12),
                 MacroProgressRow(
                   label: 'Carbs',
                   consumed: totals.carbsG,
                   goal: carbGoal,
-                  color: AppColors.carbsAmber,
+                  color: context.colors.carbs,
                 ),
                 const SizedBox(height: 12),
                 MacroProgressRow(
                   label: 'Fat',
                   consumed: totals.fatG,
                   goal: fatGoal,
-                  color: AppColors.fatCoral,
+                  color: context.colors.fat,
                 ),
               ],
             ),
@@ -199,7 +199,7 @@ class _TodayScreenState extends State<TodayScreen> {
               child: _QuickActionTile(
                 icon: Icons.qr_code_scanner_rounded,
                 label: 'Barcode',
-                color: AppColors.emerald,
+                color: context.colors.accent,
                 onTap: () => widget.onOpenBarcode(_defaultMealForNow()),
               ),
             ),
@@ -208,7 +208,7 @@ class _TodayScreenState extends State<TodayScreen> {
               child: _QuickActionTile(
                 icon: Icons.camera_alt_outlined,
                 label: 'Meal Photo',
-                color: AppColors.proteinBlue,
+                color: context.colors.protein,
                 onTap: () => widget.onOpenPhoto(_defaultMealForNow()),
               ),
             ),
@@ -217,7 +217,7 @@ class _TodayScreenState extends State<TodayScreen> {
               child: _QuickActionTile(
                 icon: Icons.search_rounded,
                 label: 'SG FoodID',
-                color: AppColors.carbsAmber,
+                color: context.colors.carbs,
                 onTap: () => widget.onOpenLog(_defaultMealForNow()),
               ),
             ),
@@ -234,21 +234,21 @@ class _TodayScreenState extends State<TodayScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
                           Icon(
                             Icons.water_drop_rounded,
                             size: 16,
-                            color: AppColors.proteinBlue,
+                            color: context.colors.protein,
                           ),
-                          SizedBox(width: 6),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               'Water Intake',
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 13,
-                                color: AppColors.textSecondary,
+                                color: context.colors.textSecondary,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -279,8 +279,8 @@ class _TodayScreenState extends State<TodayScreen> {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: i < waterDots
-                                    ? AppColors.proteinBlue
-                                    : AppColors.border,
+                                    ? context.colors.protein
+                                    : context.colors.border,
                               ),
                             ),
                         ],
@@ -293,9 +293,9 @@ class _TodayScreenState extends State<TodayScreen> {
                     tooltip: 'Remove 250 ml',
                     constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                     onPressed: () => store.addWater(-250),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.remove_rounded,
-                      color: AppColors.textSecondary,
+                      color: context.colors.textSecondary,
                       size: 20,
                     ),
                   ),
@@ -303,8 +303,8 @@ class _TodayScreenState extends State<TodayScreen> {
                   tooltip: 'Add 250 ml water',
                   onPressed: () => store.addWater(250),
                   style: IconButton.styleFrom(
-                    backgroundColor: AppColors.surfaceElevated,
-                    foregroundColor: AppColors.textPrimary,
+                    backgroundColor: context.colors.surfaceElevated,
+                    foregroundColor: context.colors.textPrimary,
                     minimumSize: const Size(48, 48),
                   ),
                   icon: const Icon(Icons.add_rounded),
@@ -368,10 +368,10 @@ class _TodayScreenState extends State<TodayScreen> {
             const SizedBox(width: 8),
             Text(
               '${numFmt.format(daily.calories.round())} kcal',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary,
+                color: context.colors.textSecondary,
               ),
             ),
           ],
@@ -431,10 +431,10 @@ class _TodayScreenState extends State<TodayScreen> {
                   store.selectedDate.day - 1,
                 ),
               ),
-              icon: const Icon(
+              icon: Icon(
                 Icons.chevron_left_rounded,
                 size: 20,
-                color: AppColors.textSecondary,
+                color: context.colors.textSecondary,
               ),
             ),
             InkWell(
@@ -444,9 +444,9 @@ class _TodayScreenState extends State<TodayScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
                 child: Text(
                   dateFmt.format(store.selectedDate),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
-                    color: AppColors.textSecondary,
+                    color: context.colors.textSecondary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -463,10 +463,10 @@ class _TodayScreenState extends State<TodayScreen> {
                   store.selectedDate.day + 1,
                 ),
               ),
-              icon: const Icon(
+              icon: Icon(
                 Icons.chevron_right_rounded,
                 size: 20,
-                color: AppColors.textSecondary,
+                color: context.colors.textSecondary,
               ),
             ),
           ],
@@ -476,18 +476,18 @@ class _TodayScreenState extends State<TodayScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.surfaceElevated,
+              color: context.colors.surfaceElevated,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.warningAmber.withValues(alpha: 0.5)),
+              border: Border.all(color: context.colors.warning.withValues(alpha: 0.5)),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.open_in_new_rounded, color: AppColors.warningAmber, size: 18),
-                SizedBox(width: 10),
+                Icon(Icons.open_in_new_rounded, color: context.colors.warning, size: 18),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     'Sign-in popups can be blocked inside embedded previews. Open the app URL directly in a browser tab to sign in with Google.',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.textPrimary),
+                    style: TextStyle(fontSize: 12.5, color: context.colors.textPrimary),
                   ),
                 ),
               ],
@@ -511,7 +511,7 @@ class _TodayScreenState extends State<TodayScreen> {
     }
 
     return RefreshIndicator(
-      color: AppColors.emerald,
+      color: context.colors.accent,
       onRefresh: () async {
         await store.syncHealthConnect();
       },
@@ -529,10 +529,10 @@ class _SyncStatusPill extends StatelessWidget {
     final isSynced = store.syncStatus == SyncStatus.synced;
     final isSyncing = store.syncStatus == SyncStatus.syncing;
     final color = isSynced
-        ? AppColors.emerald
+        ? context.colors.accent
         : (store.syncStatus == SyncStatus.error
-            ? AppColors.dangerRed
-            : AppColors.textSecondary);
+            ? context.colors.danger
+            : context.colors.textSecondary);
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
@@ -547,12 +547,12 @@ class _SyncStatusPill extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: isSynced ? AppColors.emeraldSoft : AppColors.surface,
+              color: isSynced ? context.colors.accentSoft : context.colors.surface,
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: isSynced
-                    ? AppColors.emerald.withValues(alpha: 0.35)
-                    : AppColors.border,
+                    ? context.colors.accent.withValues(alpha: 0.35)
+                    : context.colors.border,
               ),
             ),
             child: Row(
@@ -571,7 +571,7 @@ class _SyncStatusPill extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
-                    color: isSynced ? AppColors.emerald : AppColors.textPrimary,
+                    color: isSynced ? context.colors.accent : context.colors.textPrimary,
                   ),
                 ),
               ],
@@ -599,10 +599,10 @@ class _QuickActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.surface,
+      color: context.colors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.colors.border),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -644,7 +644,7 @@ class _MiniMetric extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 11, color: context.colors.textSecondary),
         ),
         const SizedBox(height: 2),
         Text(
@@ -679,13 +679,13 @@ class _MealGroupRowState extends State<_MealGroupRow> {
   Color _dotColor(MealType t) {
     switch (t) {
       case MealType.breakfast:
-        return AppColors.proteinBlue;
+        return context.colors.protein;
       case MealType.lunch:
-        return AppColors.carbsAmber;
+        return context.colors.carbs;
       case MealType.dinner:
-        return AppColors.emerald;
+        return context.colors.accent;
       case MealType.snack:
-        return AppColors.fatCoral;
+        return context.colors.fat;
     }
   }
 
@@ -735,9 +735,9 @@ class _MealGroupRowState extends State<_MealGroupRow> {
                           summary,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12.5,
-                            color: AppColors.textSecondary,
+                            color: context.colors.textSecondary,
                           ),
                         ),
                       ],
@@ -756,10 +756,10 @@ class _MealGroupRowState extends State<_MealGroupRow> {
                       child: AnimatedRotation(
                         turns: _expanded ? 0.5 : 0,
                         duration: const Duration(milliseconds: 200),
-                        child: const Icon(
+                        child: Icon(
                           Icons.expand_more_rounded,
                           size: 20,
-                          color: AppColors.textSecondary,
+                          color: context.colors.textSecondary,
                         ),
                       ),
                     ),
@@ -767,10 +767,10 @@ class _MealGroupRowState extends State<_MealGroupRow> {
                     tooltip: 'Add to ${widget.mealType.label}',
                     constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                     onPressed: widget.onAdd,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.add_circle_outline_rounded,
                       size: 21,
-                      color: AppColors.emerald,
+                      color: context.colors.accent,
                     ),
                   ),
                 ],
@@ -807,9 +807,9 @@ class _MealGroupRowState extends State<_MealGroupRow> {
                                   'P ${entry.proteinG.round()}g · '
                                   'C ${entry.carbsG.round()}g · '
                                   'F ${entry.fatG.round()}g',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11.5,
-                                    color: AppColors.textSecondary,
+                                    color: context.colors.textSecondary,
                                   ),
                                 ),
                               ],
@@ -819,10 +819,10 @@ class _MealGroupRowState extends State<_MealGroupRow> {
                             tooltip: 'Remove meal',
                             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                             onPressed: () => widget.onDelete(entry),
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.delete_outline_rounded,
                               size: 19,
-                              color: AppColors.textMuted,
+                              color: context.colors.textMuted,
                             ),
                           ),
                         ],

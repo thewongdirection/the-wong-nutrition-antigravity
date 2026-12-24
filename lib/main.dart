@@ -34,8 +34,9 @@ class TheWongNutritionApp extends StatelessWidget {
     return MaterialApp(
       title: 'The Wong Nutrition',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark(useGoogleFonts: useGoogleFonts),
-      themeMode: ThemeMode.dark,
+      theme: AppTheme.light(useGoogleFonts: useGoogleFonts),
+      darkTheme: AppTheme.dark(useGoogleFonts: useGoogleFonts),
+      themeMode: ThemeMode.system,
       home: AppShell(store: store),
     );
   }
@@ -81,7 +82,7 @@ class _AppShellState extends State<AppShell> {
       isScrollControlled: true,
       showDragHandle: true,
       constraints: const BoxConstraints(maxWidth: 560),
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       builder: (_) => BarcodeScannerSheet(
         store: widget.store,
         initialMealType: type,
@@ -101,7 +102,7 @@ class _AppShellState extends State<AppShell> {
       isScrollControlled: true,
       showDragHandle: true,
       constraints: const BoxConstraints(maxWidth: 560),
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       builder: (_) => MealPhotoSheet(
         store: widget.store,
         initialMealType: type,
@@ -125,11 +126,11 @@ class _AppShellState extends State<AppShell> {
           msg,
           style: TextStyle(
             color: exceeded.isNotEmpty
-                ? AppColors.onDangerContainer
-                : AppColors.textPrimary,
+                ? context.colors.onDangerContainer
+                : context.colors.textPrimary,
           ),
         ),
-        backgroundColor: exceeded.isNotEmpty ? AppColors.dangerContainer : null,
+        backgroundColor: exceeded.isNotEmpty ? context.colors.dangerContainer : null,
       ),
     );
   }
@@ -140,7 +141,7 @@ class _AppShellState extends State<AppShell> {
       isScrollControlled: true,
       showDragHandle: true,
       constraints: const BoxConstraints(maxWidth: 560),
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       builder: (ctx) => SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -155,7 +156,7 @@ class _AppShellState extends State<AppShell> {
               ),
               const SizedBox(height: 12),
               ListTile(
-                leading: const Icon(Icons.qr_code_scanner_rounded, color: AppColors.emerald),
+                leading: Icon(Icons.qr_code_scanner_rounded, color: context.colors.accent),
                 title: const Text('Scan Barcode'),
                 subtitle: const Text('Lookup Singapore & global packaged products'),
                 onTap: () {
@@ -164,7 +165,7 @@ class _AppShellState extends State<AppShell> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.camera_alt_outlined, color: AppColors.proteinBlue),
+                leading: Icon(Icons.camera_alt_outlined, color: context.colors.protein),
                 title: const Text('Log Meal by Photo'),
                 subtitle: const Text('Snap or upload a meal photo with SG FoodID match'),
                 onTap: () {
@@ -173,7 +174,7 @@ class _AppShellState extends State<AppShell> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.search_rounded, color: AppColors.carbsAmber),
+                leading: Icon(Icons.search_rounded, color: context.colors.carbs),
                 title: const Text('Search SG FoodID & Global Foods'),
                 subtitle: const Text('Hawker dishes, kopitiam drinks & saved foods'),
                 onTap: () {
@@ -182,7 +183,7 @@ class _AppShellState extends State<AppShell> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.water_drop_rounded, color: AppColors.proteinBlue),
+                leading: Icon(Icons.water_drop_rounded, color: context.colors.protein),
                 title: const Text('Add 250 ml Water'),
                 onTap: () async {
                   Navigator.of(ctx).pop();
@@ -204,11 +205,11 @@ class _AppShellState extends State<AppShell> {
     return Badge(
       isLabelVisible: alertCount > 0,
       label: Text('$alertCount'),
-      backgroundColor: AppColors.dangerContainer,
-      textColor: AppColors.onDangerContainer,
+      backgroundColor: context.colors.dangerContainer,
+      textColor: context.colors.onDangerContainer,
       child: Icon(
         selected ? Icons.calendar_today_rounded : Icons.calendar_today_outlined,
-        color: selected ? AppColors.emerald : null,
+        color: selected ? context.colors.accent : null,
       ),
     );
   }
@@ -251,13 +252,13 @@ class _AppShellState extends State<AppShell> {
         // Material 3 NavigationRail on left + spacious adaptive content canvas.
         if (layout.useNavigationRail) {
           return Material(
-            color: AppColors.background,
+            color: context.colors.background,
             child: Row(
               children: [
                 Container(
-                  decoration: const BoxDecoration(
-                    color: AppColors.surface,
-                    border: Border(right: BorderSide(color: AppColors.border)),
+                  decoration: BoxDecoration(
+                    color: context.colors.surface,
+                    border: Border(right: BorderSide(color: context.colors.border)),
                   ),
                   child: SafeArea(
                     right: false,
@@ -271,7 +272,7 @@ class _AppShellState extends State<AppShell> {
                             child: IntrinsicHeight(
                               child: NavigationRail(
                                 backgroundColor: Colors.transparent,
-                                indicatorColor: AppColors.emeraldSoft,
+                                indicatorColor: context.colors.accentSoft,
                                 extended: layout.useExtendedRail,
                                 labelType: layout.useExtendedRail
                                     ? NavigationRailLabelType.none
@@ -290,8 +291,8 @@ class _AppShellState extends State<AppShell> {
                                       : FloatingActionButton(
                                           elevation: 0,
                                           tooltip: 'Quick log food, barcode, or photo',
-                                          backgroundColor: AppColors.emerald,
-                                          foregroundColor: const Color(0xFF052E1E),
+                                          backgroundColor: context.colors.accent,
+                                          foregroundColor: context.colors.onAccent,
                                           onPressed: _openQuickAddMenu,
                                           child: const Icon(Icons.add_rounded, size: 26),
                                         ),
@@ -308,29 +309,29 @@ class _AppShellState extends State<AppShell> {
                                     ),
                                     label: const Text('Today'),
                                   ),
-                                  const NavigationRailDestination(
-                                    icon: Icon(Icons.restaurant_menu_outlined),
+                                  NavigationRailDestination(
+                                    icon: const Icon(Icons.restaurant_menu_outlined),
                                     selectedIcon: Icon(
                                       Icons.restaurant_menu_rounded,
-                                      color: AppColors.emerald,
+                                      color: context.colors.accent,
                                     ),
-                                    label: Text('Log'),
+                                    label: const Text('Log'),
                                   ),
-                                  const NavigationRailDestination(
-                                    icon: Icon(Icons.bar_chart_outlined),
+                                  NavigationRailDestination(
+                                    icon: const Icon(Icons.bar_chart_outlined),
                                     selectedIcon: Icon(
                                       Icons.bar_chart_rounded,
-                                      color: AppColors.emerald,
+                                      color: context.colors.accent,
                                     ),
-                                    label: Text('Insights'),
+                                    label: const Text('Insights'),
                                   ),
-                                  const NavigationRailDestination(
-                                    icon: Icon(Icons.person_outline_rounded),
+                                  NavigationRailDestination(
+                                    icon: const Icon(Icons.person_outline_rounded),
                                     selectedIcon: Icon(
                                       Icons.person_rounded,
-                                      color: AppColors.emerald,
+                                      color: context.colors.accent,
                                     ),
-                                    label: Text('Profile'),
+                                    label: const Text('Profile'),
                                   ),
                                 ],
                               ),
@@ -343,7 +344,7 @@ class _AppShellState extends State<AppShell> {
                 ),
                 Expanded(
                   child: Scaffold(
-                    backgroundColor: AppColors.background,
+                    backgroundColor: context.colors.background,
                     body: SafeArea(
                       left: false,
                       child: Center(
@@ -364,26 +365,26 @@ class _AppShellState extends State<AppShell> {
         // Material 3 bottom NavigationBar + anchored FAB on Today & Insights.
         final showFab = _tabIndex == 0 || _tabIndex == 2;
         return Scaffold(
-          backgroundColor: AppColors.background,
+          backgroundColor: context.colors.background,
           body: SafeArea(child: activeScreen),
           floatingActionButton: showFab
               ? FloatingActionButton(
                   tooltip: 'Quick log food, barcode, or photo',
-                  backgroundColor: AppColors.emerald,
-                  foregroundColor: const Color(0xFF052E1E),
+                  backgroundColor: context.colors.accent,
+                  foregroundColor: context.colors.onAccent,
                   onPressed: _openQuickAddMenu,
                   child: const Icon(Icons.add_rounded, size: 28),
                 )
               : null,
           bottomNavigationBar: Container(
-            decoration: const BoxDecoration(
-              color: AppColors.surface,
-              border: Border(top: BorderSide(color: AppColors.border)),
+            decoration: BoxDecoration(
+              color: context.colors.surface,
+              border: Border(top: BorderSide(color: context.colors.border)),
             ),
             child: NavigationBar(
               height: 68,
               backgroundColor: Colors.transparent,
-              indicatorColor: AppColors.emeraldSoft,
+              indicatorColor: context.colors.accentSoft,
               selectedIndex: _tabIndex,
               onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
               destinations: [
@@ -392,27 +393,27 @@ class _AppShellState extends State<AppShell> {
                   selectedIcon: _todayIcon(selected: true, alertCount: alertBadgeCount),
                   label: 'Today',
                 ),
-                const NavigationDestination(
-                  icon: Icon(Icons.restaurant_menu_outlined),
+                NavigationDestination(
+                  icon: const Icon(Icons.restaurant_menu_outlined),
                   selectedIcon: Icon(
                     Icons.restaurant_menu_rounded,
-                    color: AppColors.emerald,
+                    color: context.colors.accent,
                   ),
                   label: 'Log',
                 ),
-                const NavigationDestination(
-                  icon: Icon(Icons.bar_chart_outlined),
+                NavigationDestination(
+                  icon: const Icon(Icons.bar_chart_outlined),
                   selectedIcon: Icon(
                     Icons.bar_chart_rounded,
-                    color: AppColors.emerald,
+                    color: context.colors.accent,
                   ),
                   label: 'Insights',
                 ),
-                const NavigationDestination(
-                  icon: Icon(Icons.person_outline_rounded),
+                NavigationDestination(
+                  icon: const Icon(Icons.person_outline_rounded),
                   selectedIcon: Icon(
                     Icons.person_rounded,
-                    color: AppColors.emerald,
+                    color: context.colors.accent,
                   ),
                   label: 'Profile',
                 ),

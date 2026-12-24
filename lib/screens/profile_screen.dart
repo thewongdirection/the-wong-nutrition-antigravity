@@ -251,7 +251,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       isScrollControlled: true,
       showDragHandle: true,
       constraints: const BoxConstraints(maxWidth: 560),
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       builder: (_) => _GeminiKeySheet(
         initialKey: widget.store.photoAnalyzer.userGeminiApiKey,
       ),
@@ -298,10 +298,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 CircleAvatar(
                   radius: 22,
-                  backgroundColor: AppColors.emeraldSoft,
+                  backgroundColor: context.colors.accentSoft,
                   child: Icon(
                     store.isSignedIn ? Icons.person_rounded : Icons.cloud_outlined,
-                    color: AppColors.emerald,
+                    color: context.colors.accent,
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -325,9 +325,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         store.isSignedIn
                             ? (user?.email ?? 'Synced across devices')
                             : 'Sign in with Google to sync meals, goals & Health Connect data',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.textSecondary,
+                          color: context.colors.textSecondary,
                         ),
                       ),
                     ],
@@ -371,11 +371,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ChoiceChip(
                         label: Text(mode.label),
                         selected: _goalMode == mode,
-                        selectedColor: AppColors.emeraldSoft,
+                        selectedColor: context.colors.accentSoft,
                         side: BorderSide(
                           color: _goalMode == mode
-                              ? AppColors.emerald
-                              : AppColors.border,
+                              ? context.colors.accent
+                              : context.colors.border,
                         ),
                         onSelected: (_) => setState(() => _goalMode = mode),
                       ),
@@ -408,9 +408,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     'Auto-adapt targets from Health Connect',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
-                  subtitle: const Text(
+                  subtitle: Text(
                     'Adjusts daily & weekly calories/macros using synced body composition, BMR & active calories.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    style: TextStyle(fontSize: 12, color: context.colors.textSecondary),
                   ),
                   value: _healthConnectAutoAdapt,
                   onChanged: (v) => setState(() => _healthConnectAutoAdapt = v),
@@ -434,12 +434,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   'Daily Targets',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textSecondary,
+                    color: context.colors.textSecondary,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -507,9 +507,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     'Auto-link Weekly = 7 × Daily',
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
-                  subtitle: const Text(
+                  subtitle: Text(
                     'Turn off to set a custom weekly macro budget (e.g., higher weekend allowance).',
-                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    style: TextStyle(fontSize: 12, color: context.colors.textSecondary),
                   ),
                   value: _linkWeeklyToDaily,
                   onChanged: (v) {
@@ -521,12 +521,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 if (!_linkWeeklyToDaily) ...[
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'Custom Weekly Budget',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.emerald,
+                      color: context.colors.accent,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -592,9 +592,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Get instant alerts when daily or weekly calorie and macro limits are approached or exceeded.',
-                  style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 12.5, color: context.colors.textSecondary),
                 ),
                 const SizedBox(height: 8),
                 SwitchListTile(
@@ -640,9 +640,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const SizedBox(width: 8),
                     Text(
                       '${_warningPct.round()}%',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w800,
-                        color: AppColors.emerald,
+                        color: context.colors.accent,
                       ),
                     ),
                   ],
@@ -652,7 +652,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   min: 70,
                   max: 100,
                   divisions: 6,
-                  activeColor: AppColors.emerald,
+                  activeColor: context.colors.accent,
                   label: '${_warningPct.round()}%',
                   onChanged: (v) => setState(() => _warningPct = v),
                 ),
@@ -670,13 +670,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     spacing: 10,
                     runSpacing: 6,
                     children: [
-                      const Text(
+                      Text(
                         'Reminder Hour:',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                        style: TextStyle(fontSize: 12.5, color: context.colors.textSecondary),
                       ),
                       DropdownButton<int>(
                         value: _reminderHour.clamp(6, 22),
-                        dropdownColor: AppColors.surfaceElevated,
+                        dropdownColor: context.colors.surfaceElevated,
                         items: [
                           for (int h = 6; h <= 22; h++)
                             DropdownMenuItem(
@@ -718,11 +718,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.hub_outlined, size: 18, color: AppColors.emerald),
-                    SizedBox(width: 8),
-                    Expanded(
+                    Icon(Icons.hub_outlined, size: 18, color: context.colors.accent),
+                    const SizedBox(width: 8),
+                    const Expanded(
                       child: Text(
                         'AI Connection (Claude & MCP)',
                         style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
@@ -731,26 +731,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'Connect your synced nutrition logs, daily/weekly macro budgets, and Health Connect body composition to Claude or any MCP-compatible AI tool via verified bearer auth.',
-                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 12, color: context.colors.textSecondary),
                 ),
                 const SizedBox(height: 10),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.background,
+                    color: context.colors.background,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: context.colors.border),
                   ),
                   child: Text(
                     'MCP Endpoint: POST $mcpDisplayUrl\n'
                     'Tools: get_nutrition_summary · list_meal_entries · get_body_composition · get_macro_targets',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       fontFamily: 'monospace',
-                      color: AppColors.textPrimary,
+                      color: context.colors.textPrimary,
                     ),
                   ),
                 ),
@@ -765,7 +765,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.copy_rounded, size: 16, color: AppColors.emerald),
+                        : Icon(Icons.copy_rounded, size: 16, color: context.colors.accent),
                     label: Text(
                       store.isSignedIn
                           ? 'Copy Claude / MCP Config (Short-Lived Token)'
@@ -778,7 +778,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    const Icon(Icons.auto_awesome_rounded, size: 16, color: AppColors.emerald),
+                    Icon(Icons.auto_awesome_rounded, size: 16, color: context.colors.accent),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -802,26 +802,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(height: 14),
 
         // Official HPB SG FoodID & Open Food Facts Attribution Card
-        const Card(
+        Card(
           child: Padding(
-            padding: EdgeInsets.all(16),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                const Text(
                   'Nutrition Data Sources',
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                 ),
-                SizedBox(height: 6),
+                const SizedBox(height: 6),
                 Text(
                   SgFoodIdCatalog.attribution,
-                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 12, color: context.colors.textSecondary),
                 ),
-                SizedBox(height: 6),
+                const SizedBox(height: 6),
                 Text(
                   'Packaged food & barcode nutrition lookups use Open Food Facts (ODbL). '
                   'Android body composition & weight sync uses Google Health Connect with read-only user consent.',
-                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  style: TextStyle(fontSize: 12, color: context.colors.textMuted),
                 ),
               ],
             ),
@@ -845,7 +845,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           spacing: 12,
           runSpacing: 8,
           children: [
-            const Column(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
@@ -854,11 +854,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1.2,
-                    color: AppColors.emerald,
+                    color: context.colors.accent,
                   ),
                 ),
-                SizedBox(height: 4),
-                Text(
+                const SizedBox(height: 4),
+                const Text(
                   'Profile & Goals',
                   style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
                 ),
@@ -933,9 +933,9 @@ class _GeminiKeySheetState extends State<_GeminiKeySheet> {
               style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 6),
-            const Text(
+            Text(
               'Optional: paste a Google AI Studio Gemini API key to enable full multimodal plate & ingredient identification. Stored only in memory for this session — never uploaded to cloud storage.',
-              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 12.5, color: context.colors.textSecondary),
             ),
             const SizedBox(height: 14),
             TextField(

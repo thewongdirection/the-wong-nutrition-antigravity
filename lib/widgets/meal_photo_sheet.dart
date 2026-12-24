@@ -352,9 +352,9 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Take a photo directly with your camera or upload from gallery — dishes and nutrition are identified automatically.',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 13, color: context.colors.textSecondary),
               ),
               const SizedBox(height: 14),
               if (_photoBytes != null) ...[
@@ -408,7 +408,7 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
                   const SizedBox(height: 8),
                   Text(
                     _photoNotice!,
-                    style: const TextStyle(fontSize: 12, color: AppColors.warningAmber),
+                    style: TextStyle(fontSize: 12, color: context.colors.warning),
                   ),
                 ],
               ] else
@@ -430,9 +430,9 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
                       flex: 5,
                       child: OutlinedButton.icon(
                         onPressed: () => _pickFromImagePicker(ImageSource.gallery),
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.photo_library_outlined,
-                          color: AppColors.emerald,
+                          color: context.colors.accent,
                         ),
                         label: const Text('Gallery'),
                         style: OutlinedButton.styleFrom(
@@ -450,18 +450,18 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceElevated,
+                    color: context.colors.surfaceElevated,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.emerald.withValues(alpha: 0.45)),
+                    border: Border.all(color: context.colors.accent.withValues(alpha: 0.45)),
                   ),
-                  child: const Column(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.auto_awesome_rounded, size: 16, color: AppColors.emerald),
-                          SizedBox(width: 8),
-                          Expanded(
+                          Icon(Icons.auto_awesome_rounded, size: 16, color: context.colors.accent),
+                          const SizedBox(width: 8),
+                          const Expanded(
                             child: Text(
                               'Analyzing meal photo & estimating nutrition...',
                               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
@@ -469,10 +469,10 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
                           ),
                         ],
                       ),
-                      SizedBox(height: 10),
+                      const SizedBox(height: 10),
                       LinearProgressIndicator(
                         minHeight: 3,
-                        color: AppColors.emerald,
+                        color: context.colors.accent,
                       ),
                     ],
                   ),
@@ -501,8 +501,8 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ActionChip(
-                          backgroundColor: AppColors.surfaceElevated,
-                          side: const BorderSide(color: AppColors.border),
+                          backgroundColor: context.colors.surfaceElevated,
+                          side: BorderSide(color: context.colors.border),
                           label: Text(
                             '${item.name.split('(').first.trim()} · ${item.calories.round()}',
                             style: const TextStyle(fontSize: 12),
@@ -560,11 +560,11 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  const Text(
+                  Text(
                     'Portion:',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                    style: TextStyle(fontSize: 12.5, color: context.colors.textSecondary),
                   ),
-                  for (final mult in const [0.5, 1.0, 1.5, 2.0])
+                  for (final mult in [0.5, 1.0, 1.5, 2.0])
                     ChoiceChip(
                       label: Text('${mult}x'),
                       selected: _servings == mult,
@@ -625,12 +625,12 @@ class _AnalysisSummaryCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.surfaceElevated,
+        color: context.colors.surfaceElevated,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: result.isCloudAi
-              ? AppColors.emerald.withValues(alpha: 0.55)
-              : AppColors.border,
+              ? context.colors.accent.withValues(alpha: 0.55)
+              : context.colors.border,
         ),
       ),
       child: Column(
@@ -643,16 +643,16 @@ class _AnalysisSummaryCard extends StatelessWidget {
                     ? Icons.auto_awesome_rounded
                     : Icons.insights_rounded,
                 size: 16,
-                color: AppColors.emerald,
+                color: context.colors.accent,
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   badgeLabel,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
-                    color: AppColors.emerald,
+                    color: context.colors.accent,
                   ),
                 ),
               ),
@@ -668,9 +668,9 @@ class _AnalysisSummaryCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: AppColors.background,
+                      color: context.colors.background,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: context.colors.border),
                     ),
                     child: Text(
                       '${item.name} · ${item.calories.round()} kcal',
@@ -689,13 +689,13 @@ class _AnalysisSummaryCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: AppColors.background,
+                      color: context.colors.background,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: context.colors.border),
                     ),
                     child: Text(
                       cue,
-                      style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                      style: TextStyle(fontSize: 11.5, color: context.colors.textSecondary),
                     ),
                   ),
               ],
@@ -705,7 +705,7 @@ class _AnalysisSummaryCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               result.notes,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 11.5, color: context.colors.textSecondary),
             ),
           ],
         ],

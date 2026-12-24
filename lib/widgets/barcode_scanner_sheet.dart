@@ -120,9 +120,9 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                 ],
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Instant lookup from your saved barcodes & Open Food Facts (Singapore + Global).',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 13, color: context.colors.textSecondary),
               ),
               const SizedBox(height: 14),
               if (_cameraEnabled && _scannerController != null && _foundItem == null)
@@ -136,14 +136,14 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                         MobileScanner(
                           controller: _scannerController!,
                           errorBuilder: (context, error) => Container(
-                            color: AppColors.surfaceElevated,
+                            color: context.colors.surfaceElevated,
                             padding: const EdgeInsets.all(16),
                             alignment: Alignment.center,
-                            child: const Text(
+                            child: Text(
                               'Camera permission needed to scan barcodes. You can also enter a barcode manually below.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                color: AppColors.textSecondary,
+                                color: context.colors.textSecondary,
                                 fontSize: 13,
                               ),
                             ),
@@ -164,7 +164,7 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                             width: 220,
                             height: 100,
                             decoration: BoxDecoration(
-                              border: Border.all(color: AppColors.emerald, width: 2),
+                              border: Border.all(color: context.colors.accent, width: 2),
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
@@ -208,12 +208,12 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                 ],
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Quick Test Barcodes',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
+                  color: context.colors.textSecondary,
                 ),
               ),
               const SizedBox(height: 8),
@@ -223,8 +223,8 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                 children: [
                   for (final sample in FoodDatabaseService.sampleBarcodes)
                     ActionChip(
-                      backgroundColor: AppColors.surfaceElevated,
-                      side: const BorderSide(color: AppColors.border),
+                      backgroundColor: context.colors.surfaceElevated,
+                      side: BorderSide(color: context.colors.border),
                       label: Text(
                         sample.label,
                         style: const TextStyle(fontSize: 12),
@@ -242,18 +242,18 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppColors.dangerSoft,
+                    color: context.colors.dangerSoft,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.dangerRed.withValues(alpha: 0.4)),
+                    border: Border.all(color: context.colors.danger.withValues(alpha: 0.4)),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline, color: AppColors.dangerRed, size: 18),
+                      Icon(Icons.error_outline, color: context.colors.danger, size: 18),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           _error!,
-                          style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary),
+                          style: TextStyle(fontSize: 12.5, color: context.colors.textPrimary),
                         ),
                       ),
                     ],
@@ -265,9 +265,9 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceElevated,
+                    color: context.colors.surfaceElevated,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.emerald.withValues(alpha: 0.5)),
+                    border: Border.all(color: context.colors.accent.withValues(alpha: 0.5)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -290,13 +290,13 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.emeraldSoft,
+                                color: context.colors.accentSoft,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
                                 'Grade ${_foundItem!.nutriGrade}',
-                                style: const TextStyle(
-                                  color: AppColors.emerald,
+                                style: TextStyle(
+                                  color: context.colors.accent,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -308,9 +308,9 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                       Text(
                         '${_foundItem!.brand} · ${_foundItem!.servingLabel}'
                         '${_fromCache ? ' · Cached' : ''}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.textSecondary,
+                          color: context.colors.textSecondary,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -320,22 +320,22 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                           _MacroStat(
                             label: 'Calories',
                             value: '${(_foundItem!.calories * _servings).round()}',
-                            color: AppColors.emerald,
+                            color: context.colors.accent,
                           ),
                           _MacroStat(
                             label: 'Protein',
                             value: '${(_foundItem!.proteinG * _servings).round()}g',
-                            color: AppColors.proteinBlue,
+                            color: context.colors.protein,
                           ),
                           _MacroStat(
                             label: 'Carbs',
                             value: '${(_foundItem!.carbsG * _servings).round()}g',
-                            color: AppColors.carbsAmber,
+                            color: context.colors.carbs,
                           ),
                           _MacroStat(
                             label: 'Fat',
                             value: '${(_foundItem!.fatG * _servings).round()}g',
-                            color: AppColors.fatCoral,
+                            color: context.colors.fat,
                           ),
                         ],
                       ),
@@ -344,7 +344,7 @@ class _BarcodeScannerSheetState extends State<BarcodeScannerSheet> {
                         spacing: 8,
                         runSpacing: 6,
                         children: [
-                          for (final mult in const [0.5, 1.0, 1.5, 2.0])
+                          for (final mult in [0.5, 1.0, 1.5, 2.0])
                             ChoiceChip(
                               label: Text('${mult}x'),
                               selected: _servings == mult,
@@ -430,7 +430,7 @@ class _MacroStat extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           label,
-          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 11, color: context.colors.textSecondary),
         ),
       ],
     );

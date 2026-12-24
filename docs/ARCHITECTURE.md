@@ -8,7 +8,7 @@ This document describes the application structure, multi-platform configuration 
 .
 ├── lib/
 │   ├── main.dart                          # Entrypoint, TheWongNutritionApp, 4-tab AppShell & Quick Log FAB
-│   ├── theme/app_theme.dart               # Material 3 dark palette (AppColors) & AppTheme.dark()
+│   ├── theme/app_theme.dart               # Sunset palette for dark & light (AppColors, read via context.colors), AppTheme.dark()/light()
 │   ├── theme/app_motion.dart              # Shared motion tokens (durations, curves, stagger) & reduce-motion helpers
 │   ├── theme/fluid_scale.dart             # FluidScale: sizes that grow continuously with window width (340–1120dp)
 │   ├── firebase/firebase_config.dart      # AppFirebaseConfig (web/android/ios) & FirestoreErrorInfo logging
