@@ -43,6 +43,15 @@ class HydrationHealthRecord {
   final double litres;
   final DateTime start;
   final DateTime end;
+
+  /// The same record under another version.
+  HydrationHealthRecord withVersion(int version) => HydrationHealthRecord(
+        clientRecordId: clientRecordId,
+        clientRecordVersion: version,
+        litres: litres,
+        start: start,
+        end: end,
+      );
 }
 
 /// Turns the app's records into Health Connect records.
@@ -87,9 +96,19 @@ class HealthRecordMapper {
     );
   }
 
+  /// The version for the next write of a day's water total. Health Connect
+  /// ignores a write whose version is not higher than the one it holds, so
+  /// the version is [fromClock] (the time of the change) unless that is not
+  /// above [lastWritten], the version of the day's previous write: two
+  /// changes in one millisecond, or a clock that was set back. Then it is
+  /// one more than [lastWritten].
+  static int nextVersion({required int? lastWritten, required int fromClock}) =>
+      lastWritten == null || fromClock > lastWritten ? fromClock : lastWritten + 1;
+
   /// The Health Connect record for the water total of [dateKey], or null
-  /// when the date cannot be read. The version is the time of the change,
-  /// so a later total replaces an earlier one and a repeat is ignored.
+  /// when the date cannot be read. The version is the time of the change;
+  /// `HealthWriteService` raises it with [nextVersion] where needed, so a
+  /// later total always replaces an earlier one.
   static HydrationHealthRecord? hydration({
     required String dateKey,
     required int waterMl,

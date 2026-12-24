@@ -91,15 +91,17 @@ class _GoogleHealthBackupCardState extends State<GoogleHealthBackupCard> {
   static String _formatTime(DateTime time) =>
       'on ${DateFormat('d MMM').format(time)} at ${DateFormat.Hm().format(time)}';
 
-  String _healthSubtitle(HealthWriteState state) {
+  String _healthSubtitle(HealthWriteState state, int waiting) {
     if (!_store.healthWrite.isSupported) return 'Health Connect is Android only.';
-    return switch (state) {
+    final line = switch (state) {
       HealthWriteState.off =>
         'Saves each meal and water change to Health Connect on this phone.',
       HealthWriteState.on => 'Each meal and water change is saved to Health Connect.',
       HealthWriteState.onWithProblem =>
         'Health Connect did not accept the last change. Check its permissions.',
     };
+    if (waiting == 0 || state == HealthWriteState.off) return line;
+    return '$line ${waiting == 1 ? '1 change' : '$waiting changes'} waiting to sync.';
   }
 
   @override
@@ -109,7 +111,11 @@ class _GoogleHealthBackupCardState extends State<GoogleHealthBackupCard> {
     const titleStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w600);
 
     return ListenableBuilder(
-      listenable: Listenable.merge([_store.healthWrite.state, _store.backup.status]),
+      listenable: Listenable.merge([
+        _store.healthWrite.state,
+        _store.healthWrite.waiting,
+        _store.backup.status,
+      ]),
       builder: (context, _) {
         final healthState = _store.healthWrite.state.value;
         final status = _store.backup.status.value;
@@ -137,7 +143,10 @@ class _GoogleHealthBackupCardState extends State<GoogleHealthBackupCard> {
                     'Write meals and water to Health Connect',
                     style: titleStyle,
                   ),
-                  subtitle: Text(_healthSubtitle(healthState), style: subtitleStyle),
+                  subtitle: Text(
+                    _healthSubtitle(healthState, _store.healthWrite.waiting.value),
+                    style: subtitleStyle,
+                  ),
                   value: healthState != HealthWriteState.off,
                   onChanged: _store.healthWrite.isSupported && !_healthBusy
                       ? _setHealthWrite

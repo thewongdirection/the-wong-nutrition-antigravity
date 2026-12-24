@@ -27,6 +27,7 @@ import 'health/health_connect_active_energy_reader.dart';
 import 'health/health_connect_writer.dart';
 import 'health/health_write_service.dart';
 import 'health/health_writer.dart';
+import 'health/store_health_source.dart';
 import 'health_connect_service.dart';
 import 'local_settings_store.dart';
 import 'meal_photo_analyzer.dart';
@@ -60,6 +61,7 @@ class NutritionStore extends ChangeNotifier {
     healthWrite = HealthWriteService(
       writer: healthWriter ?? HealthConnectWriter(),
       settings: settings,
+      source: StoreHealthSource(this),
     );
     burned = BurnedCaloriesService(
       reader: activeEnergyReader ?? HealthConnectActiveEnergyReader(),
@@ -171,7 +173,14 @@ class NutritionStore extends ChangeNotifier {
 
   MacroTotals get selectedDayTotals => MacroTotals.fromEntries(selectedDayMeals);
 
-  int get selectedDayWaterMl => _hydrationByDate[selectedDateKey] ?? 0;
+  int get selectedDayWaterMl => waterMlOn(selectedDateKey);
+
+  /// The water total of [dateKey] in ml; 0 when there is none.
+  int waterMlOn(String dateKey) => _hydrationByDate[dateKey] ?? 0;
+
+  /// Whether the account's records are all here: always with cloud sync
+  /// off, and once the first cloud sync has settled with it on.
+  bool get accountRecordsLoaded => !enableFirebase || _firstSyncSettled;
 
   BodyMetric? get latestBodyMetric =>
       _bodyMetrics.isEmpty ? null : _bodyMetrics.first;
@@ -337,6 +346,9 @@ class NutritionStore extends ChangeNotifier {
     // status line is brought up to date here as well.
     backup.refreshStatus();
     unawaited(refreshBurned(force: true));
+    // Shows this account's count of changes waiting for Health Connect;
+    // they are written once its records have loaded.
+    unawaited(healthWrite.retryWaiting());
 
     if (nextUser == null) {
       _syncStatus = SyncStatus.signedOut;
@@ -567,6 +579,7 @@ class NutritionStore extends ChangeNotifier {
   void _settleFirstSync() {
     _firstSyncTimer?.cancel();
     _firstSyncSettled = true;
+    unawaited(healthWrite.retryWaiting());
     _runSignInCheckIfReady();
   }
 

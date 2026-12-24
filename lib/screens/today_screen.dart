@@ -75,6 +75,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _watchBurned(force: true);
+      unawaited(widget.store.healthWrite.retryWaiting());
     } else {
       _burnedTimer?.cancel();
       _burnedTimer = null;
