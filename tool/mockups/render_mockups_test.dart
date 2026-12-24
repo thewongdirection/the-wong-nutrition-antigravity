@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:the_wong_nutrition/data/sg_food_id_catalog.dart';
 import 'package:the_wong_nutrition/main.dart';
 import 'package:the_wong_nutrition/models/nutrition_models.dart';
+import 'package:the_wong_nutrition/screens/today_screen.dart';
 import 'package:the_wong_nutrition/services/nutrition_store.dart';
 
 /// One device the mockups are rendered for.
@@ -166,9 +167,29 @@ void main() {
           );
         }
 
+        // Meal groups start closed. Lunch (the meal with a photo) is opened
+        // so the pictures show both a closed group's preview and an open
+        // group's cards.
+        Future<void> openLunchGroup() async {
+          // Scroll in two steps: the list builds its rows as they come near.
+          await tester.ensureVisible(find.text("Today's Meals"));
+          await tester.pumpAndSettle();
+          final lunch = find.descendant(
+            of: find.byType(TodayScreen),
+            matching: find.text('Lunch'),
+          );
+          await tester.ensureVisible(lunch);
+          await tester.pumpAndSettle();
+          await tester.tap(lunch);
+          await tester.pumpAndSettle();
+          Scrollable.of(tester.element(lunch)).position.jumpTo(0);
+          await tester.pumpAndSettle();
+        }
+
         for (final screen in _screens.entries) {
           await tester.tap(find.text(screen.key).last);
           await tester.pumpAndSettle();
+          if (screen.value == 'today') await openLunchGroup();
           await capture(screen.value);
 
           // On one-column screens the meals sit below the first screenful.

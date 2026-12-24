@@ -206,6 +206,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(MacroRing), findsNWidgets(3));
+      // A meal group with food starts closed; its header opens it.
+      await tester.tap(find.text('Lunch'));
+      await tester.pumpAndSettle();
       expect(find.byType(MealEntryCard), findsOneWidget);
       expect(find.text('Nothing logged yet. Tap to add.'), findsNWidgets(3));
 

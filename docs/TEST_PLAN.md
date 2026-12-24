@@ -24,7 +24,7 @@ TZ=Pacific/Honolulu flutter test test/regression  # UTC-10
 - **Sample data only.** No real names, e-mail addresses, health data or photos. Images are generated in code. Every key is an obvious fake (`test-key-not-real`).
 - **No network.** Every HTTP client is a fake (`MockClient`); a test that reaches for the network fails.
 - **Cloud sync is off** (`NutritionStore(enableFirebase: false)`), so the suite covers signed-out behaviour.
-- **`// BUG:`** marks a test that fails because the app does not meet a requirement. These tests are kept failing on purpose; they are not skipped and their assertions are not weakened. Each comment says what is wrong.
+- **`// BUG:`** marks a test that was written against a defect in the app. Each comment says what was wrong. The defects have since been fixed in the app, without skipping these tests or weakening their assertions, so the comments now record what each test guards against.
 - **Tests that can break the widget tree** (duplicate keys, a build that throws) sit in files of their own, so one failure cannot make unrelated tests fail: `log_screen_repeated_result_test.dart`, `log_screen_unrepresentable_numbers_test.dart`, `navigation_quick_tab_return_test.dart`.
 - `test/regression/support.dart` holds shared helpers (sample foods, fake clients, window and phone settings).
 - In widget tests the platform is Android unless a test sets another; iPhone behaviour is checked by setting the platform to iOS where it matters.
@@ -114,6 +114,7 @@ Paths are relative to `test/`. "Existing" means a test that was already in the r
 | Today: daily and weekly switch | `regression/today_screen_test.dart`; existing `widget_test.dart` |
 | Today: day navigation, return to today, year end, rapid taps | `regression/today_screen_test.dart` |
 | Today: meal sections, section totals, removing a meal, add shortcuts, long and unicode names | `regression/today_screen_test.dart`; existing `today_redesign_test.dart` |
+| Today: collapsible meal groups: closed by default, header toggle, chevron, one-line preview of the first two foods, "0 kcal" on an empty meal, state kept when a meal is added, across tabs and layouts, reduce motion, spoken expanded or collapsed state, 48 dp header, 320 dp wide at text scale 2.0 | `regression/today_meal_groups_test.dart` |
 | Today: alert banners (two at most), dismiss, badge | `regression/today_screen_test.dart` |
 | Today: water card, drops, add and remove, rapid taps, Quick Log water | `regression/hydration_test.dart`; existing `widget_test.dart`, `adaptive_foldable_test.dart` |
 | Today: body strip, quick action tiles, sign-in pill, pull-to-sync on Android only | `regression/today_screen_test.dart` |
@@ -152,11 +153,11 @@ Paths are relative to `test/`. "Existing" means a test that was already in the r
 | Large text: scale 1.3 on a 360 dp phone, scale 2.0 on a 412 dp phone, with reduce motion | `regression/accessibility_test.dart` |
 | Chart and card widgets at the edges of their inputs | `regression/chart_widgets_test.dart` |
 
-## Known failures (`// BUG:`)
+## Defects found by the suite (`// BUG:`), now fixed
 
-These tests fail today because the app does not meet a requirement. Search the suite for `// BUG:` to find each one with its explanation.
+These tests failed when the suite was written because the app did not meet a requirement. The app has been fixed and they pass. Search the suite for `// BUG:` to find each one with its explanation.
 
-| Area | Test file | What is wrong |
+| Area | Test file | What was wrong |
 | --- | --- | --- |
 | Privacy | `thumbnail_compressor_test.dart` | Photo metadata (GPS position, camera make) survives compression; undecodable files are passed through unchanged |
 | Navigation | `navigation_quick_tab_return_test.dart` | Returning to a tab within the 280 ms transition puts the same GlobalKey in the tree twice |

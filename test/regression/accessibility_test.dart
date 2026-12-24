@@ -84,6 +84,7 @@ void main() {
     testWidgets('every icon-only button on Today has a spoken name', (tester) async {
       final store = await _seeded();
       await pumpApp(tester, store, size: const Size(412, 2400));
+      await toggleMealGroup(tester, 'Lunch');
       for (final tip in [
         'Previous day',
         'Next day',

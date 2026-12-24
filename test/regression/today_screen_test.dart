@@ -31,7 +31,8 @@ void main() {
       expect(find.text('of 2,200 kcal'), findsOneWidget);
       expect(find.text('2,200 left · today'), findsOneWidget);
       expect(find.text("Today's Meals"), findsOneWidget);
-      expect(find.text('0 kcal'), findsOneWidget);
+      // The day's total and each of the four empty meal groups.
+      expect(find.text('0 kcal'), findsNWidgets(5));
       for (final label in ['Breakfast', 'Lunch', 'Dinner', 'Snacks']) {
         expect(find.text(label), findsOneWidget);
       }
@@ -186,6 +187,7 @@ void main() {
       final store = _store();
       await store.logFood(food: sampleFood(calories: 500), mealType: MealType.lunch);
       await pumpApp(tester, store, size: _tall);
+      await toggleMealGroup(tester, 'Lunch');
       await tester.tap(find.text('Weekly'));
       await tester.pumpAndSettle();
       expect(find.byType(MealEntryCard), findsOneWidget);
@@ -280,6 +282,8 @@ void main() {
         mealType: MealType.snack,
       );
       await pumpApp(tester, store, size: _tall);
+      await toggleMealGroup(tester, 'Breakfast');
+      await toggleMealGroup(tester, 'Snacks');
 
       expect(find.byType(MealEntryCard), findsNWidgets(3));
       expect(find.text('220 kcal'), findsOneWidget); // breakfast total
@@ -303,6 +307,7 @@ void main() {
       await pumpApp(tester, store, size: _tall);
       expect(find.text('Only Dish'), findsOneWidget);
 
+      await toggleMealGroup(tester, 'Lunch');
       await tester.tap(find.byTooltip('Remove meal'));
       await tester.pumpAndSettle();
       expect(find.text('Only Dish'), findsNothing);
@@ -317,6 +322,7 @@ void main() {
       await store.logFood(food: sampleFood(name: 'Twin'), mealType: MealType.lunch);
       await store.logFood(food: sampleFood(name: 'Twin'), mealType: MealType.lunch);
       await pumpApp(tester, store, size: _tall);
+      await toggleMealGroup(tester, 'Lunch');
       expect(find.text('Twin'), findsNWidgets(2));
       await tester.tap(find.byTooltip('Remove meal').first);
       await tester.pumpAndSettle();
@@ -329,6 +335,7 @@ void main() {
       await store.logFood(food: sampleFood(name: 'First'), mealType: MealType.lunch);
       await store.logFood(food: sampleFood(name: 'Second'), mealType: MealType.lunch);
       await pumpApp(tester, store, size: _tall);
+      await toggleMealGroup(tester, 'Lunch');
       final target = find.descendant(
         of: find.widgetWithText(MealEntryCard, 'First'),
         matching: find.byTooltip('Remove meal'),
@@ -379,6 +386,9 @@ void main() {
         await store.logFood(food: sampleFood(name: n), mealType: MealType.lunch);
       }
       await pumpApp(tester, store, size: const Size(320, 2400));
+      // Closed (the one-line preview) and open (the cards) must both lay out.
+      expect(tester.takeException(), isNull);
+      await toggleMealGroup(tester, 'Lunch');
       expect(find.byType(MealEntryCard), findsNWidgets(4));
       expect(tester.takeException(), isNull);
     });

@@ -172,6 +172,13 @@ Future<void> openTab(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+/// Opens (or closes) a Today meal group by tapping its header. Groups with
+/// food start closed, showing a one-line preview instead of their cards.
+Future<void> toggleMealGroup(WidgetTester tester, String mealLabel) async {
+  await tester.tap(find.text(mealLabel));
+  await tester.pumpAndSettle();
+}
+
 /// Collects every exception the framework reports until the test ends, so a
 /// test can make several checks and then assert that none was thrown.
 List<Object> takeAllExceptions(WidgetTester tester) {
