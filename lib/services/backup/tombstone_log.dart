@@ -1,9 +1,15 @@
 import '../device_settings.dart';
 import 'backup_snapshot.dart';
 
-/// Remembers, on this device, which records each account deleted in the app
-/// until a backup has carried them to Google Drive. Without it a restore
-/// could bring back a meal deleted while Drive was not connected.
+/// Remembers, on this device, which records each account deleted in the
+/// app.
+///
+/// A deletion is *pending* until a backup has carried it to Google Drive.
+/// After that it is still kept here (the newest
+/// [BackupSnapshot.maxTombstones]), together with every deletion a backup
+/// run found in Drive, so that neither a restore from an older copy nor a
+/// backup written after a damaged or missing file can bring the record
+/// back.
 class TombstoneLog {
   TombstoneLog(this._settings, {DateTime Function()? clock})
       : _clock = clock ?? DateTime.now;
@@ -12,7 +18,8 @@ class TombstoneLog {
   final DateTime Function() _clock;
 
   String? _owner;
-  List<BackupTombstone> _entries = const [];
+  List<BackupTombstone> _pending = const [];
+  List<BackupTombstone> _backedUp = const [];
 
   /// One change at a time, so two quick deletions cannot overwrite each other.
   Future<void> _queue = Future<void>.value();
@@ -23,41 +30,65 @@ class TombstoneLog {
     return result;
   }
 
-  Future<List<BackupTombstone>> _load(String ownerId) async {
-    if (_owner != ownerId) {
-      _entries = await _settings.pendingTombstones(ownerId);
-      _owner = ownerId;
-    }
-    return _entries;
+  Future<void> _load(String ownerId) async {
+    if (_owner == ownerId) return;
+    final saved = await _settings.tombstones(ownerId);
+    _pending = saved.pending;
+    _backedUp = saved.backedUp;
+    _owner = ownerId;
   }
 
+  Future<void> _save(String ownerId) =>
+      _settings.setTombstones(ownerId, pending: _pending, backedUp: _backedUp);
+
   /// The deletions [ownerId] made that no backup holds yet, oldest first.
-  Future<List<BackupTombstone>> pending(String ownerId) =>
-      _inTurn(() async => List.of(await _load(ownerId)));
+  Future<List<BackupTombstone>> pending(String ownerId) => _inTurn(() async {
+        await _load(ownerId);
+        return List.of(_pending);
+      });
+
+  /// Every deletion of [ownerId]'s this device knows of, oldest first:
+  /// the pending ones and those already in a backup.
+  Future<List<BackupTombstone>> known(String ownerId) => _inTurn(() async {
+        await _load(ownerId);
+        return BackupSnapshot.mergeTombstones(_backedUp, _pending);
+      });
 
   Future<void> add(String ownerId, String collection, String id) => _inTurn(() async {
-        final entries = await _load(ownerId);
+        await _load(ownerId);
         final tombstone = BackupTombstone(
           collection: collection,
           id: id,
           deletedAtUtc: _clock().toUtc().toIso8601String(),
         );
-        _entries = [
-          ...entries.where((t) => t.key != tombstone.key),
+        _pending = [
+          ..._pending.where((t) => t.key != tombstone.key),
           tombstone,
         ];
-        await _settings.setPendingTombstones(ownerId, _entries);
+        await _save(ownerId);
       });
 
-  /// Drops the deletions a backup now holds.
-  Future<void> markBackedUp(String ownerId, List<BackupTombstone> backedUp) =>
+  /// A backup now holds [inBackup]: none of them is pending any longer,
+  /// and all of them stay known on this device.
+  Future<void> markBackedUp(String ownerId, List<BackupTombstone> inBackup) =>
       _inTurn(() async {
-        final done = {for (final t in backedUp) '${t.key}@${t.deletedAtUtc}'};
-        final entries = await _load(ownerId);
-        _entries = [
-          for (final t in entries)
-            if (!done.contains('${t.key}@${t.deletedAtUtc}')) t,
+        await _load(ownerId);
+        final done = {for (final t in inBackup) _stamp(t)};
+        final stillPending = [
+          for (final t in _pending)
+            if (!done.contains(_stamp(t))) t,
         ];
-        await _settings.setPendingTombstones(ownerId, _entries);
+        final backedUp = BackupSnapshot.mergeTombstones(_backedUp, inBackup);
+        final before = {for (final t in _backedUp) _stamp(t)};
+        final unchanged = stillPending.length == _pending.length &&
+            backedUp.length == before.length &&
+            backedUp.every((t) => before.contains(_stamp(t)));
+        if (unchanged) return;
+        _pending = stillPending;
+        _backedUp = backedUp;
+        await _save(ownerId);
       });
+
+  static String _stamp(BackupTombstone tombstone) =>
+      '${tombstone.key}@${tombstone.deletedAtUtc}';
 }
