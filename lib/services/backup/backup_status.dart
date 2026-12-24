@@ -15,6 +15,9 @@ enum BackupPhase {
   /// On and connected; [BackupStatus.lastBackupAt] says when it last ran.
   idle,
   failed,
+
+  /// The account holds more than one backup file can: nothing was written.
+  tooLarge,
 }
 
 /// What the backup is doing, for the status line in Profile.
@@ -41,6 +44,8 @@ class BackupStatus {
             ? 'Not backed up yet.'
             : 'Last backed up ${formatTime(lastBackupAt!)}.',
         BackupPhase.failed => 'Backup failed. ${describeDriveFailure(failure)}',
+        BackupPhase.tooLarge =>
+          'Not backed up: this account holds more than one backup can.',
       };
 }
 

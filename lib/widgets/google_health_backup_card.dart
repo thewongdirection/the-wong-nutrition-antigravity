@@ -117,6 +117,7 @@ class _GoogleHealthBackupCardState extends State<GoogleHealthBackupCard> {
             status.phase != BackupPhase.signedOut;
         final statusText = status.describe(_formatTime);
         final isProblem = status.phase == BackupPhase.failed ||
+            status.phase == BackupPhase.tooLarge ||
             status.phase == BackupPhase.needsReconnect;
 
         return Card(
@@ -195,7 +196,8 @@ class _GoogleHealthBackupCardState extends State<GoogleHealthBackupCard> {
                 ],
                 OutlinedButton.icon(
                   onPressed: status.phase == BackupPhase.idle ||
-                          status.phase == BackupPhase.failed
+                          status.phase == BackupPhase.failed ||
+                          status.phase == BackupPhase.tooLarge
                       ? _backUpNow
                       : null,
                   icon: const Icon(Icons.cloud_upload_outlined, size: 18),
@@ -236,7 +238,10 @@ class _StatusIcon extends StatelessWidget {
     final icon = switch (phase) {
       BackupPhase.backingUp => Icons.cloud_sync_outlined,
       BackupPhase.idle => Icons.cloud_done_outlined,
-      BackupPhase.failed || BackupPhase.needsReconnect => Icons.error_outline_rounded,
+      BackupPhase.failed ||
+      BackupPhase.tooLarge ||
+      BackupPhase.needsReconnect =>
+        Icons.error_outline_rounded,
       BackupPhase.off ||
       BackupPhase.signedOut ||
       BackupPhase.unavailable =>

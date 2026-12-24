@@ -34,12 +34,25 @@ class BackupTime {
     );
   }
 
+  /// How far ahead of the backup's own time a record in it may be stamped
+  /// and still be believed. Two phones' clocks do not agree exactly, and a
+  /// time that lost its zone on the way is off by up to 14 hours.
+  static const Duration clockSkewAllowance = Duration(days: 1);
+
   /// Whether [candidate] is strictly later than [current]. When either time
   /// cannot be read the answer is no, so in doubt the current value stays.
-  static bool isLater(String? candidate, String? current) {
+  ///
+  /// With [writtenAt], the time of the backup [candidate] came from, a
+  /// [candidate] stamped more than [clockSkewAllowance] after it is not
+  /// believed either: a backup cannot hold a change made after it was
+  /// written.
+  static bool isLater(String? candidate, String? current, {String? writtenAt}) {
     final a = parse(candidate);
     final b = parse(current);
-    return a != null && b != null && a.isAfter(b);
+    if (a == null || b == null || !a.isAfter(b)) return false;
+    if (writtenAt == null) return true;
+    final limit = parse(writtenAt)?.add(clockSkewAllowance);
+    return limit != null && !a.isAfter(limit);
   }
 }
 

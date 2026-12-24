@@ -289,10 +289,11 @@ void main() {
       await rig.service.noteDeleted(BackupCollection.meals, 'owner1_meal_new');
       await rig.service.backUpNow();
       expect(rig.latest().deleted.map((t) => t.id), ['owner1_meal_old', 'owner1_meal_new']);
-      // And again on the run after, without downloading the file a second time.
+      // And again on the run after. The list in Drive is read again every
+      // time, because another phone may have added to it.
       await rig.service.backUpNow();
       expect(rig.latest().deleted.map((t) => t.id), ['owner1_meal_old', 'owner1_meal_new']);
-      expect(rig.drive.calls.where((c) => c.startsWith('download')), hasLength(1));
+      expect(rig.drive.calls.where((c) => c.startsWith('download')), hasLength(2));
     });
 
     test('a deletion made while backup is off is still remembered', () async {

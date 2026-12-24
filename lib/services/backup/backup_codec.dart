@@ -54,15 +54,16 @@ class BackupCodec {
   static const int schemaVersion = 1;
   static const String appId = 'the-wong-nutrition';
 
-  /// Files larger than this are refused unread.
+  /// Files larger than this are refused unread, and never written.
   static const int maxBytes = 20 * 1024 * 1024;
 
   /// Meal thumbnails are included newest first until they add up to this
-  /// many characters; older meals are saved without their photo, so a full
-  /// backup always stays under [maxBytes].
+  /// many characters, or less when the records themselves leave less room
+  /// under [maxBytes]; older meals are saved without their photo.
   static const int photoBudgetChars = 14 * 1024 * 1024;
 
-  static const int _maxRecordsPerList = 20000;
+  /// The most records one list may hold, when writing and when reading.
+  static const int maxRecordsPerList = 100000;
   static const int _maxIdLength = 256;
 
   static const List<String> _topLevelKeys = [
@@ -136,18 +137,53 @@ class BackupCodec {
     times: {'updatedAt'},
   );
 
-  /// The backup file for [snapshot], with its checksum.
-  static String encode(BackupSnapshot snapshot) {
-    final payload = _payload(snapshot);
-    return jsonEncode({...payload, 'checksum': checksumOf(payload)});
+  /// The backup file for [snapshot], with its checksum, or null when the
+  /// records alone, with every photo left out, make a file this app would
+  /// refuse to read: longer than [maxBytes] or with a list longer than
+  /// [maxRecordsPerList]. A file that [decode] refuses is never returned.
+  static String? tryEncode(BackupSnapshot snapshot) {
+    final lists = [
+      snapshot.meals,
+      snapshot.hydration,
+      snapshot.bodyMetrics,
+      snapshot.savedFoods,
+    ];
+    if (lists.any((list) => list.length > maxRecordsPerList) ||
+        snapshot.deleted.length > BackupSnapshot.maxTombstones) {
+      return null;
+    }
+    final bare = _payload(snapshot, photoBudget: 0);
+    final room = maxBytes - _signedLength(bare);
+    if (room < 0) return null;
+    final text = _sign(
+      room == 0
+          ? bare
+          : _payload(snapshot, photoBudget: room < photoBudgetChars ? room : photoBudgetChars),
+    );
+    // A photo is plain base64 text, one byte a character. Should one ever
+    // hold a character that takes more room, the file goes without photos.
+    return utf8.encode(text).length <= maxBytes ? text : _sign(bare);
   }
+
+  /// [tryEncode] for a snapshot that is known to fit.
+  static String encode(BackupSnapshot snapshot) =>
+      tryEncode(snapshot) ?? (throw StateError('The records do not fit in one backup.'));
 
   /// The checksum of a backup's contents: every key except `checksum`.
   static String checksumOf(Map<String, dynamic> payload) =>
       Crc32.hexOf(utf8.encode(CanonicalJson.encode(payload)));
 
-  static Map<String, dynamic> _payload(BackupSnapshot snapshot) {
-    var photoBudget = photoBudgetChars;
+  static String _sign(Map<String, dynamic> payload) =>
+      jsonEncode({...payload, 'checksum': checksumOf(payload)});
+
+  /// How many bytes [_sign] makes of [payload], without working out the
+  /// checksum (always [Crc32.hexLength] characters).
+  static int _signedLength(Map<String, dynamic> payload) =>
+      utf8.encode(jsonEncode({...payload, 'checksum': ''})).length + Crc32.hexLength;
+
+  /// Every key of the file except `checksum`. Meal photos are kept newest
+  /// first while they fit in [photoBudget] characters.
+  static Map<String, dynamic> _payload(BackupSnapshot snapshot, {required int photoBudget}) {
     final meals = <Map<String, dynamic>>[];
     final newestFirst = [...snapshot.meals]
       ..sort((a, b) => b.loggedAt.compareTo(a.loggedAt));
@@ -295,7 +331,7 @@ class BackupCodec {
       map.length == keys.length && keys.every(map.containsKey);
 
   static bool _isListOf(Object? value, _Shape shape, {required String idKey}) {
-    if (value is! List || value.length > _maxRecordsPerList) return false;
+    if (value is! List || value.length > maxRecordsPerList) return false;
     final ids = <String>{};
     for (final item in value) {
       if (!shape.matches(item)) return false;

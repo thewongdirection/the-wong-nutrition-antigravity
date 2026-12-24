@@ -95,10 +95,14 @@ class HttpDriveBackupClient implements DriveBackupClient {
     if (!_driveId.hasMatch(fileId)) {
       return const DriveResult.failed(DriveFailure.invalidResponse);
     }
-    final response = await _send(token, () => http.Request(
-          'GET',
-          Uri.https(_host, '$_filesPath/$fileId', {'alt': 'media'}),
-        ));
+    // A file of any size is handed over: the codec refuses one that is too
+    // large without reading it, as it refuses any other unreadable backup,
+    // so an earlier copy can be used instead.
+    final response = await _send(
+      token,
+      () => http.Request('GET', Uri.https(_host, '$_filesPath/$fileId', {'alt': 'media'})),
+      anySize: true,
+    );
     if (!response.ok) return DriveResult.failed(response.failure!);
     return DriveResult.ok(response.value!.bodyBytes);
   }
@@ -159,12 +163,13 @@ class HttpDriveBackupClient implements DriveBackupClient {
   /// every way it can go wrong to a [DriveFailure].
   Future<DriveResult<http.Response>> _send(
     String token,
-    http.Request Function() build,
-  ) async {
+    http.Request Function() build, {
+    bool anySize = false,
+  }) async {
     DriveResult<http.Response> last = const DriveResult.failed(DriveFailure.server);
     for (var attempt = 0; attempt < 2; attempt++) {
       if (attempt > 0) await _wait(retryDelay);
-      last = await _sendOnce(token, build());
+      last = await _sendOnce(token, build(), anySize: anySize);
       final retry = last.failure == DriveFailure.rateLimited ||
           last.failure == DriveFailure.server;
       if (!retry) break;
@@ -172,7 +177,11 @@ class HttpDriveBackupClient implements DriveBackupClient {
     return last;
   }
 
-  Future<DriveResult<http.Response>> _sendOnce(String token, http.Request request) async {
+  Future<DriveResult<http.Response>> _sendOnce(
+    String token,
+    http.Request request, {
+    required bool anySize,
+  }) async {
     request.headers['authorization'] = 'Bearer $token';
     try {
       final response = await http.Response.fromStream(
@@ -180,7 +189,7 @@ class HttpDriveBackupClient implements DriveBackupClient {
       ).timeout(requestTimeout);
       final status = response.statusCode;
       if (status >= 200 && status < 300) {
-        return response.bodyBytes.length > BackupCodec.maxBytes
+        return !anySize && response.bodyBytes.length > BackupCodec.maxBytes
             ? const DriveResult.failed(DriveFailure.invalidResponse)
             : DriveResult.ok(response);
       }

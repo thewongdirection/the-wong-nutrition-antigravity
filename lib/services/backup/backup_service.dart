@@ -6,6 +6,7 @@ import '../../models/nutrition_models.dart';
 import '../device_settings.dart';
 import 'backup_codec.dart';
 import 'backup_data_source.dart';
+import 'backup_reader.dart';
 import 'backup_snapshot.dart';
 import 'backup_status.dart';
 import 'drive_auth.dart';
@@ -18,8 +19,10 @@ import 'tombstone_log.dart';
 /// When the switch is on, a backup runs [debounce] after the last change and
 /// whenever [backUpNow] is called. Each run writes `nutrition-backup.json`
 /// and that day's dated copy, then removes dated copies beyond the newest
-/// [datedCopiesKept]. It never prompts for sign-in, never throws, and a
-/// failure never reaches the code that logged the meal.
+/// [datedCopiesKept] and any second copy of a file. A run that fails for a
+/// passing reason is tried again after each of [retryDelays]. It never
+/// prompts for sign-in, never throws, and a failure never reaches the code
+/// that logged the meal.
 class BackupService {
   BackupService({
     required this.session,
@@ -31,6 +34,15 @@ class BackupService {
   }) : _clock = clock ?? DateTime.now;
 
   static const int datedCopiesKept = 7;
+
+  /// How long after a failed run the next try is made, try after try. Once
+  /// they are used up the backup waits for the next change or for "Back up
+  /// now".
+  static const List<Duration> retryDelays = [
+    Duration(minutes: 1),
+    Duration(minutes: 5),
+    Duration(minutes: 15),
+  ];
 
   final DriveSession session;
   final BackupDataSource source;
@@ -49,9 +61,10 @@ class BackupService {
   Timer? _timer;
   DateTime? _lastBackupAt;
   DriveFailure? _lastFailure;
+  bool _tooLarge = false;
 
-  /// Deletions already in the Drive backup, read once per account.
-  List<BackupTombstone>? _carried;
+  /// How many of [retryDelays] have been used since the last change.
+  int _retries = 0;
 
   ValueListenable<BackupStatus> get status => _status;
   bool get enabled => _enabled;
@@ -65,6 +78,7 @@ class BackupService {
   Future<void> setEnabled(bool enabled) async {
     _enabled = enabled;
     if (!enabled) _timer?.cancel();
+    _retries = 0;
     refreshStatus();
     await settings.setDriveBackupEnabled(enabled);
     if (enabled) noteChange();
@@ -75,7 +89,8 @@ class BackupService {
     _timer?.cancel();
     _lastBackupAt = null;
     _lastFailure = null;
-    _carried = null;
+    _tooLarge = false;
+    _retries = 0;
     _changedWhileRunning = false;
     refreshStatus();
   }
@@ -84,6 +99,7 @@ class BackupService {
   void noteChange() {
     if (_disposed || !_enabled || source.ownerId == null) return;
     if (!session.auth.isSupported) return;
+    _retries = 0;
     if (_running) {
       _changedWhileRunning = true;
       return;
@@ -133,45 +149,92 @@ class BackupService {
     _running = true;
     _changedWhileRunning = false;
     refreshStatus();
-    DriveFailure? failure;
+    _RunEnd end;
     try {
-      failure = await _run(ownerId, generation);
+      end = await _run(ownerId, generation);
     } catch (_) {
-      failure = DriveFailure.invalidResponse;
+      end = const _RunEnd(DriveFailure.invalidResponse);
     }
     _running = false;
+    if (_disposed) return false;
     if (!session.isCurrent(generation)) {
       // Signed out or switched account part-way: nothing more is written
       // and this run's outcome says nothing about the new account.
       refreshStatus();
       return false;
     }
-    _lastFailure = failure;
-    if (failure == null) _lastBackupAt = _clock();
-    if (failure == DriveFailure.notFound) session.forgetFolder();
+    _lastFailure = end.failure;
+    _tooLarge = end.tooLarge;
+    if (end.ok) {
+      _lastBackupAt = _clock();
+      _retries = 0;
+    }
+    if (end.failure == DriveFailure.notFound) session.forgetFolder();
     refreshStatus();
-    if (_changedWhileRunning && failure == null) noteChange();
-    return failure == null;
+    if (_changedWhileRunning) {
+      // Whether or not this run worked, the change made during it is not
+      // in Drive yet.
+      noteChange();
+    } else if (end.willPass) {
+      _retryLater();
+    }
+    return end.ok;
   }
 
-  /// One backup run. Returns null on success. After every wait it stops if
-  /// the account is no longer the one it started for.
-  Future<DriveFailure?> _run(String ownerId, int generation) async {
+  /// Tries again after the next of [retryDelays], if any is left.
+  void _retryLater() {
+    if (!_enabled || _retries >= retryDelays.length) return;
+    _timer?.cancel();
+    _timer = Timer(retryDelays[_retries++], () => unawaited(backUpNow()));
+  }
+
+  /// One backup run. After every wait it stops if the account is no longer
+  /// the one it started for.
+  Future<_RunEnd> _run(String ownerId, int generation) async {
     bool stale() => !session.isCurrent(generation);
 
     final folder = await session.folder();
-    if (stale() || !folder.ok) return folder.failure;
+    if (stale() || !folder.ok) return _RunEnd(folder.failure);
     final folderId = folder.value!;
+    final datedName = DriveBackupFile.datedNameFor(InputSanitizer.formatDateKey(_clock()));
 
     final listed = await session.run((t) => session.client.listBackups(t, folderId));
-    if (stale() || !listed.ok) return listed.failure;
-    final files = listed.value!;
-    final latest = files.where((f) => f.isLatest).firstOrNull;
+    if (stale() || !listed.ok) return _RunEnd(listed.failure);
+    final files = BackupFiles(listed.value!);
+    final end = await _write(ownerId, folderId, files, datedName, stale);
+    final createdAFile = files.latest.isEmpty || files.datedNamed(datedName).isEmpty;
+    if (stale() || !end.ok || !createdAFile) return end;
 
-    final carried = await _carriedTombstones(latest);
-    if (stale() || !carried.ok) return carried.failure;
-    final pending = await tombstones.pending(ownerId);
-    if (stale()) return null;
+    // Another phone may have created the same file at the same moment.
+    // Look again; if a name is there twice, write once more, over the copy
+    // every phone keeps, and remove the others.
+    final again = await session.run((t) => session.client.listBackups(t, folderId));
+    if (stale() || !again.ok) return _RunEnd(again.failure);
+    final filesNow = BackupFiles(again.value!);
+    return filesNow.hasDuplicateOf(datedName)
+        ? _write(ownerId, folderId, filesNow, datedName, stale)
+        : end;
+  }
+
+  /// Writes the latest backup and today's dated copy over the copies in
+  /// [files] (or as new files), then removes what is no longer wanted.
+  Future<_RunEnd> _write(
+    String ownerId,
+    String folderId,
+    BackupFiles files,
+    String datedName,
+    bool Function() stale,
+  ) async {
+    // The deletions Drive already lists are read again on every run,
+    // because another phone may have added to them, and joined with every
+    // deletion this device knows of. A file that cannot be downloaded
+    // stops the run; a damaged or missing one falls back to the newest
+    // readable dated copy. So the list written is never shorter than what
+    // was known.
+    final inDrive = await BackupReader(session).newestReadable(files, isStale: stale);
+    if (stale() || inDrive.failure != null) return _RunEnd(inDrive.failure);
+    final known = await tombstones.known(ownerId);
+    if (stale()) return const _RunEnd();
 
     final records = source.records;
     final snapshot = BackupSnapshot(
@@ -181,61 +244,51 @@ class BackupService {
       hydration: records.hydration,
       bodyMetrics: records.bodyMetrics,
       savedFoods: records.savedFoods,
-      deleted: BackupSnapshot.mergeTombstones(carried.value!, pending),
+      deleted: BackupSnapshot.mergeTombstones(inDrive.deleted, known),
     );
-    final content = BackupCodec.encode(snapshot);
+    final content = BackupCodec.tryEncode(snapshot);
+    if (content == null) return const _RunEnd.tooLarge();
 
     final uploaded = await session.run((t) => session.client.upload(
           t,
           folderId: folderId,
           name: DriveBackupFile.latestName,
           content: content,
-          existingFileId: latest?.id,
+          existingFileId: files.latest.firstOrNull?.id,
         ));
-    if (stale() || !uploaded.ok) return uploaded.failure;
-    _carried = snapshot.deleted;
-    await tombstones.markBackedUp(ownerId, pending);
-    if (stale()) return null;
+    if (stale() || !uploaded.ok) return _RunEnd(uploaded.failure);
+    await tombstones.markBackedUp(ownerId, snapshot.deleted);
+    if (stale()) return const _RunEnd();
 
-    final datedName = DriveBackupFile.datedNameFor(InputSanitizer.formatDateKey(_clock()));
-    final todaysCopy = files.where((f) => f.name == datedName).firstOrNull;
+    final todaysCopies = files.datedNamed(datedName);
     final dated = await session.run((t) => session.client.upload(
           t,
           folderId: folderId,
           name: datedName,
           content: content,
-          existingFileId: todaysCopy?.id,
+          existingFileId: todaysCopies.firstOrNull?.id,
         ));
-    if (stale() || !dated.ok) return dated.failure;
+    if (stale() || !dated.ok) return _RunEnd(dated.failure);
 
-    final datedCopies = [
-      for (final file in files)
-        if (file.dateKey != null && file.name != datedName) file,
-    ]..sort((a, b) => b.dateKey!.compareTo(a.dateKey!));
-    // Today's copy is one of the kept copies.
-    for (final old in datedCopies.skip(datedCopiesKept - 1)) {
-      final removed = await session.run((t) => session.client.delete(t, old.id));
-      if (stale()) return null;
-      if (!removed.ok && removed.failure != DriveFailure.notFound) return removed.failure;
+    // Second copies of a file, and dated copies beyond the newest kept
+    // (today's is one of those).
+    final earlierDays = <String>{};
+    final unwanted = [
+      ...files.latest.skip(1),
+      ...todaysCopies.skip(1),
+      for (final file in files.dated)
+        if (file.name != datedName)
+          if (!earlierDays.add(file.dateKey!) || earlierDays.length > datedCopiesKept - 1)
+            file,
+    ];
+    for (final file in unwanted) {
+      final removed = await session.run((t) => session.client.delete(t, file.id));
+      if (stale()) return const _RunEnd();
+      if (!removed.ok && removed.failure != DriveFailure.notFound) {
+        return _RunEnd(removed.failure);
+      }
     }
-    return null;
-  }
-
-  /// The deletions the Drive backup already lists. They are read from the
-  /// previous backup once and carried into every new one. A previous backup
-  /// that cannot be read carries nothing; one that cannot be downloaded
-  /// stops the run, so its list is never lost.
-  Future<DriveResult<List<BackupTombstone>>> _carriedTombstones(
-    DriveBackupFile? latest,
-  ) async {
-    final known = _carried;
-    if (known != null) return DriveResult.ok(known);
-    if (latest == null) return const DriveResult.ok([]);
-    final downloaded = await session.run((t) => session.client.download(t, latest.id));
-    if (downloaded.failure == DriveFailure.notFound) return const DriveResult.ok([]);
-    if (!downloaded.ok) return DriveResult.failed(downloaded.failure!);
-    final decoded = BackupCodec.decodeBytes(downloaded.value!);
-    return DriveResult.ok(decoded.snapshot?.deleted ?? const []);
+    return const _RunEnd();
   }
 
   /// Recomputes the status line, for example after the token has expired.
@@ -252,6 +305,7 @@ class BackupService {
     if (session.auth.accessToken == null) {
       return const BackupStatus(BackupPhase.needsReconnect);
     }
+    if (_tooLarge) return const BackupStatus(BackupPhase.tooLarge);
     final failure = _lastFailure;
     if (failure != null) return BackupStatus(BackupPhase.failed, failure: failure);
     return BackupStatus(BackupPhase.idle, lastBackupAt: _lastBackupAt);
@@ -262,4 +316,27 @@ class BackupService {
     _timer?.cancel();
     _status.dispose();
   }
+}
+
+/// How one backup run ended.
+class _RunEnd {
+  /// Done, or failed with [failure].
+  const _RunEnd([this.failure]) : tooLarge = false;
+
+  /// The records do not fit in one backup file; nothing was written.
+  const _RunEnd.tooLarge()
+      : failure = null,
+        tooLarge = true;
+
+  final DriveFailure? failure;
+  final bool tooLarge;
+
+  bool get ok => failure == null && !tooLarge;
+
+  /// Whether the run failed for a reason that may be gone at the next try,
+  /// without the person doing anything.
+  bool get willPass =>
+      failure != null &&
+      failure != DriveFailure.unauthorized &&
+      failure != DriveFailure.forbidden;
 }

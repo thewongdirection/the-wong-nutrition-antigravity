@@ -18,6 +18,10 @@ class Crc32 {
     return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
   }
 
+  /// How many characters [hexOf] returns.
+  static const int hexLength = 8;
+
   /// The checksum as eight lower-case hex digits.
-  static String hexOf(List<int> bytes) => of(bytes).toRadixString(16).padLeft(8, '0');
+  static String hexOf(List<int> bytes) =>
+      of(bytes).toRadixString(16).padLeft(hexLength, '0');
 }
