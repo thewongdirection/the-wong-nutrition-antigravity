@@ -29,8 +29,8 @@ class CalorieRing extends StatelessWidget {
     final remaining = (safeGoal - consumed).round();
     final fmt = NumberFormat('#,###');
 
-    final accentColor = exceeded ? AppColors.dangerRed : AppColors.emerald;
-    final badgeBg = exceeded ? AppColors.dangerSoft : AppColors.emeraldSoft;
+    final accentColor = exceeded ? context.colors.danger : context.colors.accent;
+    final badgeBg = exceeded ? context.colors.dangerSoft : context.colors.accentSoft;
 
     return TweenAnimationBuilder<double>(
       // `begin` applies to the first sweep only; later changes continue from
@@ -46,6 +46,7 @@ class CalorieRing extends StatelessWidget {
             painter: _CalorieRingPainter(
               progress: animatedValue,
               color: accentColor,
+              trackColor: context.colors.border,
             ),
             child: Center(
               child: Column(
@@ -54,19 +55,19 @@ class CalorieRing extends StatelessWidget {
                   AnimatedCount(
                     value: consumed,
                     format: (shown) => fmt.format(shown.round()),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 32,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.8,
-                      color: AppColors.textPrimary,
+                      color: context.colors.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     'of ${fmt.format(safeGoal)} kcal',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
-                      color: AppColors.textSecondary,
+                      color: context.colors.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -98,10 +99,15 @@ class CalorieRing extends StatelessWidget {
 }
 
 class _CalorieRingPainter extends CustomPainter {
-  _CalorieRingPainter({required this.progress, required this.color});
+  _CalorieRingPainter({
+    required this.progress,
+    required this.color,
+    required this.trackColor,
+  });
 
   final double progress;
   final Color color;
+  final Color trackColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -110,7 +116,7 @@ class _CalorieRingPainter extends CustomPainter {
     final radius = (math.min(size.width, size.height) - stroke) / 2;
 
     final trackPaint = Paint()
-      ..color = AppColors.border
+      ..color = trackColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round;
@@ -135,7 +141,9 @@ class _CalorieRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CalorieRingPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.color != color;
+      oldDelegate.progress != progress ||
+      oldDelegate.color != color ||
+      oldDelegate.trackColor != trackColor;
 }
 
 class MacroProgressRow extends StatelessWidget {
@@ -159,7 +167,7 @@ class MacroProgressRow extends StatelessWidget {
     final safeGoal = goal <= 0 ? 1 : goal;
     final exceeded = consumed > safeGoal;
     final progress = (consumed / safeGoal).clamp(0.0, 1.0);
-    final barColor = exceeded ? AppColors.dangerRed : color;
+    final barColor = exceeded ? context.colors.danger : color;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -173,10 +181,10 @@ class MacroProgressRow extends StatelessWidget {
                     child: Text(
                       label,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
+                        color: context.colors.textPrimary,
                       ),
                     ),
                   ),
@@ -185,15 +193,15 @@ class MacroProgressRow extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                       decoration: BoxDecoration(
-                        color: AppColors.dangerSoft,
+                        color: context.colors.dangerSoft,
                         borderRadius: BorderRadius.circular(999),
                       ),
-                      child: const Text(
+                      child: Text(
                         'OVER',
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
-                          color: AppColors.dangerRed,
+                          color: context.colors.danger,
                         ),
                       ),
                     ),
@@ -207,7 +215,7 @@ class MacroProgressRow extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: exceeded ? AppColors.dangerRed : AppColors.textSecondary,
+                color: exceeded ? context.colors.danger : context.colors.textSecondary,
               ),
             ),
           ],
@@ -222,7 +230,7 @@ class MacroProgressRow extends StatelessWidget {
               borderRadius: BorderRadius.circular(999),
               child: Container(
                 height: 7.5,
-                color: AppColors.border,
+                color: context.colors.border,
                 alignment: Alignment.centerLeft,
                 child: FractionallySizedBox(
                   widthFactor: animated,
@@ -274,7 +282,7 @@ class CalorieBarChart extends StatelessWidget {
                 right: 0,
                 child: CustomPaint(
                   size: Size(constraints.maxWidth, 1),
-                  painter: _DashedLinePainter(color: AppColors.textMuted),
+                  painter: _DashedLinePainter(color: context.colors.textMuted),
                 ),
               ),
               Row(
@@ -298,8 +306,8 @@ class CalorieBarChart extends StatelessWidget {
                               ),
                               decoration: BoxDecoration(
                                 color: points[i].calories > goalCalories
-                                    ? AppColors.dangerRed
-                                    : AppColors.emerald,
+                                    ? context.colors.danger
+                                    : context.colors.accent,
                                 borderRadius: BorderRadius.circular(6),
                               ),
                             ),
@@ -308,9 +316,9 @@ class CalorieBarChart extends StatelessWidget {
                               points.length <= 7 || i % 5 == 0 || i == points.length - 1
                                   ? points[i].label
                                   : '',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
-                                color: AppColors.textSecondary,
+                                color: context.colors.textSecondary,
                               ),
                             ),
                           ],
@@ -344,7 +352,8 @@ class _DashedLinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DashedLinePainter oldDelegate) => false;
+  bool shouldRepaint(covariant _DashedLinePainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class WeightSparklineChart extends StatelessWidget {
@@ -355,13 +364,13 @@ class WeightSparklineChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (weights.isEmpty) {
-      return const SizedBox(
+      return SizedBox(
         height: 86,
         child: Center(
           child: Text(
             'Sync Health Connect / Apple Health or log weight to see trend',
             textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+            style: TextStyle(color: context.colors.textSecondary, fontSize: 12.5),
           ),
         ),
       );
@@ -373,7 +382,11 @@ class WeightSparklineChart extends StatelessWidget {
           height: 92,
           child: CustomPaint(
             size: const Size(double.infinity, 92),
-            painter: _SparklinePainter(weights.map((e) => e.value).toList()),
+            painter: _SparklinePainter(
+              weights.map((e) => e.value).toList(),
+              lineColor: context.colors.protein,
+              gridColor: context.colors.border,
+            ),
           ),
         ),
         const SizedBox(height: 4),
@@ -382,12 +395,12 @@ class WeightSparklineChart extends StatelessWidget {
           children: [
             Text(
               weights.first.label,
-              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 11, color: context.colors.textSecondary),
             ),
             if (weights.length > 1)
               Text(
                 weights.last.label,
-                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 11, color: context.colors.textSecondary),
               ),
           ],
         ),
@@ -397,8 +410,14 @@ class WeightSparklineChart extends StatelessWidget {
 }
 
 class _SparklinePainter extends CustomPainter {
-  _SparklinePainter(this.values);
+  _SparklinePainter(
+    this.values, {
+    required this.lineColor,
+    required this.gridColor,
+  });
   final List<double> values;
+  final Color lineColor;
+  final Color gridColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -408,7 +427,7 @@ class _SparklinePainter extends CustomPainter {
     final span = math.max(0.5, maxV - minV);
 
     final gridPaint = Paint()
-      ..color = AppColors.border
+      ..color = gridColor
       ..strokeWidth = 1;
     for (int i = 1; i <= 3; i++) {
       final y = size.height * (i / 4);
@@ -443,13 +462,13 @@ class _SparklinePainter extends CustomPainter {
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          AppColors.proteinBlue.withValues(alpha: 0.28),
-          AppColors.proteinBlue.withValues(alpha: 0.0),
+          lineColor.withValues(alpha: 0.28),
+          lineColor.withValues(alpha: 0.0),
         ],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
 
     final strokePaint = Paint()
-      ..color = AppColors.proteinBlue
+      ..color = lineColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.6
       ..strokeCap = StrokeCap.round;
@@ -457,12 +476,16 @@ class _SparklinePainter extends CustomPainter {
     canvas.drawPath(fillPath, fillPaint);
     canvas.drawPath(linePath, strokePaint);
 
-    final dotPaint = Paint()..color = AppColors.proteinBlue;
+    final dotPaint = Paint()..color = lineColor;
     canvas.drawCircle(pts.last, 4.8, dotPaint);
   }
 
   @override
   bool shouldRepaint(covariant _SparklinePainter oldDelegate) {
+    if (oldDelegate.lineColor != lineColor ||
+        oldDelegate.gridColor != gridColor) {
+      return true;
+    }
     if (oldDelegate.values.length != values.length) return true;
     for (int i = 0; i < values.length; i++) {
       if (oldDelegate.values[i] != values[i]) return true;

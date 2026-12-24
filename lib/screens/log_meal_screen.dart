@@ -32,7 +32,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   late MealType _mealType;
   FoodSource? _sourceFilter;
-  List<FoodItem> _remoteResults = const [];
+  List<FoodItem> _remoteResults = [];
   bool _searchingRemote = false;
   double _sessionCalories = 0;
   Timer? _debounce;
@@ -65,7 +65,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
         _sourceFilter == FoodSource.sgFoodId ||
         _sourceFilter == FoodSource.custom) {
       setState(() {
-        _remoteResults = const [];
+        _remoteResults = [];
         _searchingRemote = false;
       });
       return;
@@ -106,10 +106,10 @@ class _LogMealScreenState extends State<LogMealScreen> {
           content: Text(
             msg,
             style: TextStyle(
-              color: hasExceeded ? AppColors.onDangerContainer : AppColors.textPrimary,
+              color: hasExceeded ? context.colors.onDangerContainer : context.colors.textPrimary,
             ),
           ),
-          backgroundColor: hasExceeded ? AppColors.dangerContainer : null,
+          backgroundColor: hasExceeded ? context.colors.dangerContainer : null,
         ),
       );
   }
@@ -120,7 +120,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       constraints: const BoxConstraints(maxWidth: 560),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
@@ -139,16 +139,16 @@ class _LogMealScreenState extends State<LogMealScreen> {
                   const SizedBox(height: 4),
                   Text(
                     '${item.brand} · ${item.servingLabel}',
-                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                    style: TextStyle(color: context.colors.textSecondary, fontSize: 13),
                   ),
                   const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _PillStat('Calories', '${(item.calories * mult).round()}', AppColors.emerald),
-                      _PillStat('Protein', '${(item.proteinG * mult).round()}g', AppColors.proteinBlue),
-                      _PillStat('Carbs', '${(item.carbsG * mult).round()}g', AppColors.carbsAmber),
-                      _PillStat('Fat', '${(item.fatG * mult).round()}g', AppColors.fatCoral),
+                      _PillStat('Calories', '${(item.calories * mult).round()}', context.colors.accent),
+                      _PillStat('Protein', '${(item.proteinG * mult).round()}g', context.colors.protein),
+                      _PillStat('Carbs', '${(item.carbsG * mult).round()}g', context.colors.carbs),
+                      _PillStat('Fat', '${(item.fatG * mult).round()}g', context.colors.fat),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -156,7 +156,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      for (final v in const [0.5, 0.75, 1.0, 1.5, 2.0])
+                      for (final v in [0.5, 0.75, 1.0, 1.5, 2.0])
                         ChoiceChip(
                           label: Text('${v}x'),
                           selected: mult == v,
@@ -199,7 +199,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       constraints: const BoxConstraints(maxWidth: 560),
       builder: (ctx) => SafeArea(
         top: false,
@@ -312,7 +312,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: context.colors.surface,
       constraints: const BoxConstraints(maxWidth: 560),
       builder: (ctx) => SafeArea(
         top: false,
@@ -333,9 +333,9 @@ class _LogMealScreenState extends State<LogMealScreen> {
                   style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'Paste downloaded CSV rows from HPB SG FoodID (Food Name, Energy (kcal), Protein, Carbohydrate, Total Fat) to auto-sync into your saved library.',
-                  style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 12.5, color: context.colors.textSecondary),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -402,13 +402,13 @@ class _LogMealScreenState extends State<LogMealScreen> {
     final controlsPane = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'THE WONG NUTRITION',
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
             letterSpacing: 1.2,
-            color: AppColors.emerald,
+            color: context.colors.accent,
           ),
         ),
         const SizedBox(height: 4),
@@ -426,15 +426,15 @@ class _LogMealScreenState extends State<LogMealScreen> {
               ChoiceChip(
                 label: Text(mt.label),
                 selected: _mealType == mt,
-                selectedColor: AppColors.emerald,
+                selectedColor: context.colors.accent,
                 labelStyle: TextStyle(
                   fontWeight: FontWeight.w700,
                   color: _mealType == mt
-                      ? const Color(0xFF052E1E)
-                      : AppColors.textPrimary,
+                      ? context.colors.onAccent
+                      : context.colors.textPrimary,
                 ),
-                backgroundColor: AppColors.surface,
-                side: const BorderSide(color: AppColors.border),
+                backgroundColor: context.colors.surface,
+                side: BorderSide(color: context.colors.border),
                 showCheckmark: false,
                 onSelected: (_) => setState(() => _mealType = mt),
               ),
@@ -454,17 +454,17 @@ class _LogMealScreenState extends State<LogMealScreen> {
                 IconButton(
                   tooltip: 'Log by meal photo',
                   onPressed: () => widget.onOpenPhoto(_mealType),
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.camera_alt_outlined,
-                    color: AppColors.proteinBlue,
+                    color: context.colors.protein,
                   ),
                 ),
                 IconButton(
                   tooltip: 'Scan barcode',
                   onPressed: () => widget.onOpenBarcode(_mealType),
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.qr_code_scanner_rounded,
-                    color: AppColors.emerald,
+                    color: context.colors.accent,
                   ),
                 ),
               ],
@@ -553,11 +553,11 @@ class _LogMealScreenState extends State<LogMealScreen> {
         ),
         const SizedBox(height: 10),
         if (_searchingRemote)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 10),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
             child: LinearProgressIndicator(
               minHeight: 2,
-              color: AppColors.emerald,
+              color: context.colors.accent,
             ),
           ),
         if (displayed.isEmpty)
@@ -566,10 +566,10 @@ class _LogMealScreenState extends State<LogMealScreen> {
               padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
-                  const Text(
+                  Text(
                     'No matching foods yet. Try searching any brand, scan a barcode, or create a custom food.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                    style: TextStyle(color: context.colors.textSecondary, fontSize: 13),
                   ),
                   const SizedBox(height: 12),
                   FilledButton.tonalIcon(
@@ -619,15 +619,15 @@ class _LogMealScreenState extends State<LogMealScreen> {
                                         vertical: 2,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: AppColors.emeraldSoft,
+                                        color: context.colors.accentSoft,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
                                         item.nutriGrade,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.w800,
-                                          color: AppColors.emerald,
+                                          color: context.colors.accent,
                                         ),
                                       ),
                                     ),
@@ -640,22 +640,22 @@ class _LogMealScreenState extends State<LogMealScreen> {
                                 children: [
                                   Text(
                                     '${item.calories.round()} kcal',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
-                                      color: AppColors.textSecondary,
+                                      color: context.colors.textSecondary,
                                     ),
                                   ),
                                   _MacroDot(
-                                    color: AppColors.proteinBlue,
+                                    color: context.colors.protein,
                                     text: '${item.proteinG.round()}g P',
                                   ),
                                   _MacroDot(
-                                    color: AppColors.carbsAmber,
+                                    color: context.colors.carbs,
                                     text: '${item.carbsG.round()}g C',
                                   ),
                                   _MacroDot(
-                                    color: AppColors.fatCoral,
+                                    color: context.colors.fat,
                                     text: '${item.fatG.round()}g F',
                                   ),
                                 ],
@@ -663,9 +663,9 @@ class _LogMealScreenState extends State<LogMealScreen> {
                               const SizedBox(height: 3),
                               Text(
                                 '${item.servingLabel} · ${item.source.label}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11.5,
-                                  color: AppColors.textMuted,
+                                  color: context.colors.textMuted,
                                 ),
                               ),
                             ],
@@ -676,8 +676,8 @@ class _LogMealScreenState extends State<LogMealScreen> {
                           tooltip: 'Quick add ${item.name}',
                           onPressed: () => _quickLog(item),
                           style: IconButton.styleFrom(
-                            backgroundColor: AppColors.emerald,
-                            foregroundColor: const Color(0xFF052E1E),
+                            backgroundColor: context.colors.accent,
+                            foregroundColor: context.colors.onAccent,
                             minimumSize: const Size(48, 48),
                           ),
                           icon: const Icon(Icons.add_rounded),
@@ -766,9 +766,9 @@ class _SessionSummaryCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: AppColors.surfaceElevated,
+        color: context.colors.surfaceElevated,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: context.colors.border),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.45),
@@ -782,8 +782,8 @@ class _SessionSummaryCard extends StatelessWidget {
           Container(
             width: 8,
             height: 8,
-            decoration: const BoxDecoration(
-              color: AppColors.emerald,
+            decoration: BoxDecoration(
+              color: context.colors.accent,
               shape: BoxShape.circle,
             ),
           ),
@@ -823,10 +823,10 @@ class _SourceChip extends StatelessWidget {
     return FilterChip(
       label: Text(label, style: const TextStyle(fontSize: 12)),
       selected: selected,
-      selectedColor: AppColors.emeraldSoft,
-      checkmarkColor: AppColors.emerald,
+      selectedColor: context.colors.accentSoft,
+      checkmarkColor: context.colors.accent,
       side: BorderSide(
-        color: selected ? AppColors.emerald : AppColors.border,
+        color: selected ? context.colors.accent : context.colors.border,
       ),
       onSelected: (_) => onTap(),
     );
@@ -851,7 +851,7 @@ class _MacroDot extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           text,
-          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 12, color: context.colors.textSecondary),
         ),
       ],
     );
@@ -874,7 +874,7 @@ class _PillStat extends StatelessWidget {
         ),
         Text(
           label,
-          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 11, color: context.colors.textSecondary),
         ),
       ],
     );
