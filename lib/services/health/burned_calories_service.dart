@@ -18,7 +18,8 @@ enum BurnedStatus {
   /// Health Connect is not installed or could not be reached.
   unavailable,
 
-  /// The person has not allowed reading active calories.
+  /// The person has not allowed reading active calories, or has taken the
+  /// permission back: no figure is shown.
   needsPermission,
 
   /// The last read worked.
@@ -41,6 +42,7 @@ enum BurnedStatus {
 ///
 /// The figures live in memory and, for the last [keptDays] days, in the
 /// device's settings, so a day shows at once on the next start. They are
+/// dropped from both as soon as a read finds the permission gone. They are
 /// never sent to Firestore or put in a backup: Health Connect is their
 /// source and they are read again on demand. Nothing here is logged.
 class BurnedCaloriesService extends ChangeNotifier {
@@ -179,6 +181,7 @@ class BurnedCaloriesService extends ChangeNotifier {
     if (!reader.isSupported) return _setStatus(BurnedStatus.unsupported);
     final access = await reader.checkAccess();
     if (_disposed || generation != _generation) return;
+    if (access == ActiveEnergyAccess.denied) return _forgetFigures(ownerId);
     if (access != ActiveEnergyAccess.granted) return _setStatus(_statusFor(access));
 
     // A day that has not started has no activity to read.
@@ -193,6 +196,18 @@ class BurnedCaloriesService extends ChangeNotifier {
     _kcalByDay = _recent({..._kcalByDay, dateKey: kcal});
     _setStatus(BurnedStatus.ready, always: changed);
     if (changed) await settings.setBurnedByDay(ownerId, _kcalByDay);
+  }
+
+  /// The person does not let the app read active calories (any more). The
+  /// figures read while they did are dropped, here and on the device, so
+  /// burned shows as not available and adds nothing to what is left.
+  Future<void> _forgetFigures(String ownerId) async {
+    final hadFigures = _kcalByDay.isNotEmpty;
+    _kcalByDay = {};
+    _lastReadDay = null;
+    _lastReadAt = null;
+    _setStatus(BurnedStatus.needsPermission, always: hadFigures);
+    if (hadFigures) await settings.setBurnedByDay(ownerId, _kcalByDay);
   }
 
   /// [kcalByDay] without the days older than [keptDays].

@@ -12,6 +12,8 @@
 ///    the same activity twice, so there left = goal - eaten, and burned is
 ///    shown for information only.
 ///  * Burned that is missing, negative or not a number adds nothing.
+///  * Eaten that is negative or not a number counts as nothing eaten, so
+///    every figure here is always a finite number.
 class CalorieBudget {
   const CalorieBudget._({
     required this.goal,
@@ -29,7 +31,7 @@ class CalorieBudget {
     final usable = burned != null && burned.isFinite && burned > 0;
     return CalorieBudget._(
       goal: goal <= 0 ? fallbackGoal : goal,
-      eaten: eaten,
+      eaten: eaten.isFinite && eaten > 0 ? eaten : 0,
       burned: burned == null ? null : (usable ? burned : 0),
       credit: usable && !goalIncludesActivity ? burned : 0,
     );

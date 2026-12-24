@@ -323,7 +323,13 @@ void main() {
         '2026-12-24': 99999,
         '2026-12-23': -40,
       });
-      final rig = _Rig(store: store, reader: ScriptedEnergyReader(access: ActiveEnergyAccess.denied));
+      // Health Connect cannot be reached, so nothing is read over the saved
+      // figures. (With the permission refused they are dropped: see
+      // "revoked later" below.)
+      final rig = _Rig(
+        store: store,
+        reader: ScriptedEnergyReader(access: ActiveEnergyAccess.unavailable),
+      );
       await rig.refresh();
       expect(rig.service.kcalFor('2026-12-24'), 10000);
       expect(rig.service.kcalFor('2026-12-23'), 0);

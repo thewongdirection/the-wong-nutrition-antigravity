@@ -199,12 +199,18 @@ void main() {
       expect(reader.reads, isEmpty);
     });
 
-    test('permission taken away later shows as needed again, keeping the last figure', () async {
+    test('permission taken away later shows as needed again, without the last figure', () async {
       await refresh();
       reader.access = ActiveEnergyAccess.denied;
       await refresh(force: true);
       expect(service.status, BurnedStatus.needsPermission);
-      expect(service.kcalFor(todayKey), 320);
+      expect(service.kcalFor(todayKey), isNull);
+
+      // Nor is the figure there after a restart.
+      service = build();
+      addTearDown(service.dispose);
+      await refresh();
+      expect(service.kcalFor(todayKey), isNull);
     });
 
     test('not Android: not supported, nothing read', () async {
@@ -250,7 +256,7 @@ void main() {
       await refresh();
       service = build();
       addTearDown(service.dispose);
-      reader.access = ActiveEnergyAccess.denied;
+      reader.access = ActiveEnergyAccess.unavailable;
       await refresh();
       expect(service.kcalFor(todayKey), 320);
     });
