@@ -101,8 +101,21 @@ class FirestoreErrorInfo {
     );
     final payload = jsonEncode(info.toJson());
     if (kDebugMode) {
-      debugPrint('Firestore Error: $payload');
+      // The log line names the operation and the kind of document only:
+      // never the account, the email, a record id or the error's text.
+      debugPrint('Firestore Error: ${operationType.name} ${pathShape(path)}');
     }
     return payload;
+  }
+
+  /// [path] with every document id replaced by `{id}`, for example
+  /// `mealEntries/{id}`: enough to see which collection a failure was in
+  /// without naming an account or a record.
+  static String pathShape(String? path) {
+    if (path == null || path.isEmpty) return '(no path)';
+    final segments = path.split('/');
+    return [
+      for (var i = 0; i < segments.length; i++) i.isEven ? segments[i] : '{id}',
+    ].join('/');
   }
 }
