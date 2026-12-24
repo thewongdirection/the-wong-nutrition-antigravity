@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
@@ -7,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/sg_food_id_catalog.dart';
 import '../models/nutrition_models.dart';
+import '../services/image_thumbnail_compressor.dart';
 import '../services/meal_photo_analyzer.dart';
 import '../services/nutrition_store.dart';
 import '../services/web_camera_bridge.dart';
@@ -60,14 +60,15 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
     super.initState();
     _mealType = widget.initialMealType;
     if (widget.initialPhotoBytes != null && widget.initialPhotoBytes!.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _acceptPhotoBytes(
-            analysisBytes: widget.initialPhotoBytes!,
-            thumbnailBytes: widget.initialPhotoBytes!,
-            hint: widget.initialPhotoHint,
-          );
-        }
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        final thumbBytes = await _createCompactThumbnail(widget.initialPhotoBytes!);
+        if (!mounted) return;
+        await _acceptPhotoBytes(
+          analysisBytes: widget.initialPhotoBytes!,
+          thumbnailBytes: thumbBytes,
+          hint: widget.initialPhotoHint,
+        );
       });
     }
   }
@@ -122,10 +123,12 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
       final fullBytes = await file.readAsBytes();
       if (fullBytes.isEmpty) return;
 
-      final thumbBytes = await _createCompactThumbnail(fullBytes);
+      final analysisBytes = await _createAnalysisImage(fullBytes);
+      final thumbBytes = await _createCompactThumbnail(analysisBytes);
       await _acceptPhotoBytes(
-        analysisBytes: fullBytes,
+        analysisBytes: analysisBytes,
         thumbnailBytes: thumbBytes,
+        mimeType: 'image/jpeg',
         hint: file.name,
       );
     } catch (_) {
@@ -136,30 +139,46 @@ class _MealPhotoSheetState extends State<MealPhotoSheet> {
     }
   }
 
-  /// Downscales oversized native captures into a compact raster thumbnail so cloud sync succeeds.
-  Future<Uint8List> _createCompactThumbnail(Uint8List rawBytes) async {
-    // Already compact enough for Firestore photoDataUrl cap (~80 KB raw -> ~106 KB base64).
-    if (rawBytes.length <= 75000) return rawBytes;
-    ui.Codec? codec;
-    ui.Image? image;
-    try {
-      codec = await ui.instantiateImageCodec(
+  /// Compresses raw multi-MB camera/gallery photos to a crisp 1024px JPEG (<= 550 KB)
+  /// so Gemini Vision uploads reliably and fast on mobile networks.
+  Future<Uint8List> _createAnalysisImage(Uint8List rawBytes) async {
+    final detectedMime = _detectImageMime(rawBytes);
+    if (kIsWeb) {
+      final webAnalysis = await compressWebImageToJpegThumbnail(
         rawBytes,
-        targetWidth: 320,
+        mimeType: detectedMime,
+        maxRawBytes: ImageThumbnailCompressor.analysisMaxRawBytes,
+        startMaxDim: 1024,
       );
-      final frame = await codec.getNextFrame();
-      image = frame.image;
-      final pngData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (pngData != null && pngData.lengthInBytes <= 80000) {
-        return pngData.buffer.asUint8List();
+      if (webAnalysis != null && webAnalysis.isNotEmpty) {
+        return webAnalysis;
       }
-    } catch (_) {
-      // Fall through to original bytes (sanitizer will safely omit oversized thumbnail).
-    } finally {
-      image?.dispose();
-      codec?.dispose();
     }
-    return rawBytes;
+    return ImageThumbnailCompressor.compressForAnalysis(
+      rawBytes,
+      maxRawBytes: ImageThumbnailCompressor.analysisMaxRawBytes,
+    );
+  }
+
+  /// Adaptively compresses any camera or gallery photo into a crisp EXIF-stripped JPEG
+  /// thumbnail guaranteed <= 74 KB so cloud sync always succeeds cleanly.
+  Future<Uint8List> _createCompactThumbnail(Uint8List rawBytes) async {
+    final detectedMime = _detectImageMime(rawBytes);
+    if (kIsWeb) {
+      final webThumb = await compressWebImageToJpegThumbnail(
+        rawBytes,
+        mimeType: detectedMime,
+        maxRawBytes: ImageThumbnailCompressor.defaultMaxRawBytes,
+        startMaxDim: 520,
+      );
+      if (webThumb != null && webThumb.isNotEmpty) {
+        return webThumb;
+      }
+    }
+    return ImageThumbnailCompressor.compressToJpeg(
+      rawBytes,
+      maxRawBytes: ImageThumbnailCompressor.defaultMaxRawBytes,
+    );
   }
 
   Future<void> _acceptPhotoBytes({
@@ -617,9 +636,16 @@ class _AnalysisSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasDiagnostic = !result.isCloudAi && (result.diagnosticMessage?.isNotEmpty ?? false);
+    final accentColor = result.isCloudAi
+        ? context.colors.accent
+        : (hasDiagnostic ? context.colors.warning : context.colors.textSecondary);
+
     final badgeLabel = result.isCloudAi
-        ? 'AI Vision · ${result.confidence.toUpperCase()} confidence'
-        : 'Smart Visual Match · HPB SG FoodID';
+        ? 'Gemini Vision · ${result.modelUsed.isNotEmpty ? result.modelUsed : 'gemini-2.5-flash'} · ${result.confidence.toUpperCase()} confidence'
+        : (hasDiagnostic
+            ? 'Gemini Vision Error · Showing Offline Estimate'
+            : 'Offline Color Estimate · No Gemini Key Active');
 
     return Container(
       width: double.infinity,
@@ -630,7 +656,9 @@ class _AnalysisSummaryCard extends StatelessWidget {
         border: Border.all(
           color: result.isCloudAi
               ? context.colors.accent.withValues(alpha: 0.55)
-              : context.colors.border,
+              : (hasDiagnostic
+                  ? context.colors.warning.withValues(alpha: 0.65)
+                  : context.colors.border),
         ),
       ),
       child: Column(
@@ -641,9 +669,11 @@ class _AnalysisSummaryCard extends StatelessWidget {
               Icon(
                 result.isCloudAi
                     ? Icons.auto_awesome_rounded
-                    : Icons.insights_rounded,
+                    : (hasDiagnostic
+                        ? Icons.warning_amber_rounded
+                        : Icons.insights_rounded),
                 size: 16,
-                color: context.colors.accent,
+                color: accentColor,
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -652,7 +682,7 @@ class _AnalysisSummaryCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
-                    color: context.colors.accent,
+                    color: accentColor,
                   ),
                 ),
               ),
@@ -705,7 +735,10 @@ class _AnalysisSummaryCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               result.notes,
-              style: TextStyle(fontSize: 11.5, color: context.colors.textSecondary),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: hasDiagnostic ? context.colors.warning : context.colors.textSecondary,
+              ),
             ),
           ],
         ],

@@ -226,4 +226,48 @@ test('server.js health, MCP AI connection & cybersecurity controls', async (t) =
     assert.equal(body.analyzer, 'unavailable');
     assert.equal(body.configured, false);
   });
+
+  await t.test('serves Flutter app shell with no-cache headers and cache-busting script URLs', async () => {
+    const bootstrapPath = path.join(WEB_DIR, 'flutter_bootstrap.js');
+    const mainJsPath = path.join(WEB_DIR, 'main.dart.js');
+    const createdBootstrap = !fs.existsSync(bootstrapPath);
+    const createdMainJs = !fs.existsSync(mainJsPath);
+    if (createdBootstrap) {
+      fs.writeFileSync(bootstrapPath, '{"mainJsPath":"main.dart.js"}');
+    }
+    if (createdMainJs) {
+      fs.writeFileSync(mainJsPath, 'console.log("ok");');
+    }
+    try {
+      const indexRes = await fetch(`${BASE}/`);
+      assert.equal(indexRes.status, 200);
+      assert.equal(
+        indexRes.headers.get('cache-control'),
+        'no-cache, no-store, must-revalidate'
+      );
+      const indexHtml = await indexRes.text();
+      if (indexHtml.includes('flutter_bootstrap.js')) {
+        assert.match(indexHtml, /src="flutter_bootstrap\.js\?v=[A-Za-z0-9._-]+"/);
+      }
+
+      const bootRes = await fetch(`${BASE}/flutter_bootstrap.js`);
+      assert.equal(bootRes.status, 200);
+      assert.equal(
+        bootRes.headers.get('cache-control'),
+        'no-cache, no-store, must-revalidate'
+      );
+      const bootJs = await bootRes.text();
+      assert.match(bootJs, /"mainJsPath":"main\.dart\.js\?v=[A-Za-z0-9._-]+"/);
+
+      const mainRes = await fetch(`${BASE}/main.dart.js?v=test-rev`, { method: 'HEAD' });
+      assert.equal(mainRes.status, 200);
+      assert.equal(
+        mainRes.headers.get('cache-control'),
+        'no-cache, no-store, must-revalidate'
+      );
+    } finally {
+      if (createdBootstrap && fs.existsSync(bootstrapPath)) fs.unlinkSync(bootstrapPath);
+      if (createdMainJs && fs.existsSync(mainJsPath)) fs.unlinkSync(mainJsPath);
+    }
+  });
 });
