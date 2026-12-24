@@ -10,6 +10,7 @@ import 'theme/app_theme.dart';
 import 'widgets/adaptive_layout.dart';
 import 'widgets/barcode_scanner_sheet.dart';
 import 'widgets/meal_photo_sheet.dart';
+import 'widgets/motion/shared_axis_switcher.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -238,14 +239,12 @@ class _AppShellState extends State<AppShell> {
         ];
 
         final alertBadgeCount = widget.store.activeAlerts.length;
-        final activeScreen = AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          child: KeyedSubtree(
-            key: ValueKey(_tabIndex),
-            child: screens[_tabIndex],
-          ),
+        // Tabs slide along the navigation's own axis: sideways above the
+        // bottom bar, vertically beside the rail.
+        final activeScreen = SharedAxisSwitcher(
+          index: _tabIndex,
+          axis: layout.useNavigationRail ? Axis.vertical : Axis.horizontal,
+          child: screens[_tabIndex],
         );
 
         // Medium (unfolded foldable / landscape phone) & Expanded (tablet / desktop):
