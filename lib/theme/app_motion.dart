@@ -16,6 +16,9 @@ class AppMotion {
   /// Large or data-carrying motion: rings, charts, sheets.
   static const Duration long = Duration(milliseconds: 520);
 
+  /// Springy graphics that overshoot and settle: rings, droplets.
+  static const Duration playful = Duration(milliseconds: 680);
+
   /// Delay between neighbouring items that enter one after another.
   static const Duration staggerStep = Duration(milliseconds: 45);
 
@@ -30,6 +33,9 @@ class AppMotion {
 
   /// Easing for content leaving the screen.
   static const Curve accelerate = Curves.easeInCubic;
+
+  /// Playful easing that overshoots its target a little, then settles.
+  static const Curve spring = Curves.easeOutBack;
 
   /// True when the person asked the system for less motion.
   static bool reduced(BuildContext context) =>

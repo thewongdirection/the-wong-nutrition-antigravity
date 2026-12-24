@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_theme.dart';
 import 'motion/animated_count.dart';
+import 'ring_painter.dart';
 
 class CalorieRing extends StatelessWidget {
   const CalorieRing({
@@ -36,14 +37,14 @@ class CalorieRing extends StatelessWidget {
       // `begin` applies to the first sweep only; later changes continue from
       // wherever the ring currently is.
       tween: Tween<double>(begin: 0, end: ratio.clamp(0.0, 1.0)),
-      duration: AppMotion.duration(context, AppMotion.long),
-      curve: AppMotion.decelerate,
+      duration: AppMotion.duration(context, AppMotion.playful),
+      curve: AppMotion.spring,
       builder: (context, animatedValue, _) {
         return SizedBox(
           width: size,
           height: size,
           child: CustomPaint(
-            painter: _CalorieRingPainter(
+            painter: RingPainter(
               progress: animatedValue,
               color: accentColor,
               trackColor: context.colors.border,
@@ -96,54 +97,6 @@ class CalorieRing extends StatelessWidget {
       },
     );
   }
-}
-
-class _CalorieRingPainter extends CustomPainter {
-  _CalorieRingPainter({
-    required this.progress,
-    required this.color,
-    required this.trackColor,
-  });
-
-  final double progress;
-  final Color color;
-  final Color trackColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const stroke = 12.0;
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = (math.min(size.width, size.height) - stroke) / 2;
-
-    final trackPaint = Paint()
-      ..color = trackColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
-
-    final arcPaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawCircle(center, radius, trackPaint);
-    if (progress > 0) {
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: radius),
-        -math.pi / 2,
-        2 * math.pi * progress,
-        false,
-        arcPaint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _CalorieRingPainter oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.color != color ||
-      oldDelegate.trackColor != trackColor;
 }
 
 class MacroProgressRow extends StatelessWidget {

@@ -244,6 +244,14 @@ class AppTheme {
           side: BorderSide(color: c.border, width: 1),
         ),
       ),
+      chipTheme: ChipThemeData(
+        backgroundColor: c.surface,
+        selectedColor: c.accentSoft,
+        checkmarkColor: c.accent,
+        surfaceTintColor: Colors.transparent,
+        side: BorderSide(color: c.border),
+        labelStyle: textTheme.labelLarge?.copyWith(color: c.textPrimary),
+      ),
       dividerTheme: DividerThemeData(color: c.border, thickness: 1, space: 1),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: c.surface,

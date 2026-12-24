@@ -1,13 +1,15 @@
-import 'dart:convert';
-
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/nutrition_models.dart';
 import '../services/nutrition_store.dart';
+import '../theme/app_motion.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive_layout.dart';
 import '../widgets/macro_charts.dart';
+import '../widgets/macro_ring.dart';
+import '../widgets/meal_entry_card.dart';
+import '../widgets/motion/staggered_entrance.dart';
 
 class TodayScreen extends StatefulWidget {
   const TodayScreen({
@@ -167,25 +169,34 @@ class _TodayScreenState extends State<TodayScreen> {
                   periodLabel: _showWeekly ? 'week' : 'today',
                 ),
                 const SizedBox(height: 20),
-                MacroProgressRow(
-                  label: 'Protein',
-                  consumed: totals.proteinG,
-                  goal: proGoal,
-                  color: context.colors.protein,
-                ),
-                const SizedBox(height: 12),
-                MacroProgressRow(
-                  label: 'Carbs',
-                  consumed: totals.carbsG,
-                  goal: carbGoal,
-                  color: context.colors.carbs,
-                ),
-                const SizedBox(height: 12),
-                MacroProgressRow(
-                  label: 'Fat',
-                  consumed: totals.fatG,
-                  goal: fatGoal,
-                  color: context.colors.fat,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: MacroRing(
+                        label: 'Protein',
+                        consumed: totals.proteinG,
+                        goal: proGoal,
+                        color: context.colors.protein,
+                      ),
+                    ),
+                    Expanded(
+                      child: MacroRing(
+                        label: 'Carbs',
+                        consumed: totals.carbsG,
+                        goal: carbGoal,
+                        color: context.colors.carbs,
+                      ),
+                    ),
+                    Expanded(
+                      child: MacroRing(
+                        label: 'Fat',
+                        consumed: totals.fatG,
+                        goal: fatGoal,
+                        color: context.colors.fat,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -273,16 +284,7 @@ class _TodayScreenState extends State<TodayScreen> {
                         runSpacing: 4,
                         children: [
                           for (int i = 0; i < 8; i++)
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: i < waterDots
-                                    ? context.colors.protein
-                                    : context.colors.border,
-                              ),
-                            ),
+                            _WaterDrop(filled: i < waterDots),
                         ],
                       ),
                     ],
@@ -377,23 +379,21 @@ class _TodayScreenState extends State<TodayScreen> {
           ],
         ),
         const SizedBox(height: 10),
-        Card(
-          child: Column(
-            children: [
-              for (int i = 0; i < MealType.values.length; i++) ...[
-                _MealGroupRow(
-                  mealType: MealType.values[i],
-                  entries: store.selectedDayMeals
-                      .where((e) => e.mealType == MealType.values[i])
-                      .toList(),
-                  onAdd: () => widget.onOpenLog(MealType.values[i]),
-                  onDelete: store.deleteMeal,
-                ),
-                if (i < MealType.values.length - 1) const Divider(),
-              ],
-            ],
+        for (int i = 0; i < MealType.values.length; i++)
+          StaggeredEntrance(
+            index: i + 1,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: _MealSection(
+                mealType: MealType.values[i],
+                entries: store.selectedDayMeals
+                    .where((e) => e.mealType == MealType.values[i])
+                    .toList(),
+                onAdd: () => widget.onOpenLog(MealType.values[i]),
+                onDelete: store.deleteMeal,
+              ),
+            ),
           ),
-        ),
       ],
     );
 
@@ -500,7 +500,7 @@ class _TodayScreenState extends State<TodayScreen> {
           primaryFlex: 11,
           secondaryFlex: 10,
           verticalSpacing: 20,
-          primary: primaryPane,
+          primary: StaggeredEntrance(index: 0, child: primaryPane),
           secondary: secondaryPane,
         ),
       ],
@@ -656,8 +656,9 @@ class _MiniMetric extends StatelessWidget {
   }
 }
 
-class _MealGroupRow extends StatefulWidget {
-  const _MealGroupRow({
+/// One meal of the day: a header with its total and the foods logged to it.
+class _MealSection extends StatelessWidget {
+  const _MealSection({
     required this.mealType,
     required this.entries,
     required this.onAdd,
@@ -669,190 +670,135 @@ class _MealGroupRow extends StatefulWidget {
   final VoidCallback onAdd;
   final ValueChanged<MealEntry> onDelete;
 
-  @override
-  State<_MealGroupRow> createState() => _MealGroupRowState();
-}
-
-class _MealGroupRowState extends State<_MealGroupRow> {
-  bool _expanded = false;
-
-  Color _dotColor(MealType t) {
-    switch (t) {
+  Color _tint(AppColors colors) {
+    switch (mealType) {
       case MealType.breakfast:
-        return context.colors.protein;
+        return colors.protein;
       case MealType.lunch:
-        return context.colors.carbs;
+        return colors.carbs;
       case MealType.dinner:
-        return context.colors.accent;
+        return colors.accent;
       case MealType.snack:
-        return context.colors.fat;
+        return colors.fat;
+    }
+  }
+
+  IconData get _icon {
+    switch (mealType) {
+      case MealType.breakfast:
+        return Icons.wb_twilight_rounded;
+      case MealType.lunch:
+        return Icons.wb_sunny_rounded;
+      case MealType.dinner:
+        return Icons.nightlight_round;
+      case MealType.snack:
+        return Icons.cookie_outlined;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final totalKcal = widget.entries.fold<double>(0, (s, e) => s + e.calories);
-    final summary = widget.entries.isEmpty
-        ? 'Tap + to add'
-        : widget.entries.map((e) => e.foodName).take(2).join(', ');
+    final colors = context.colors;
+    final tint = _tint(colors);
+    final totalKcal = entries.fold<double>(0, (sum, e) => sum + e.calories);
 
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      alignment: Alignment.topCenter,
-      child: Column(
-        children: [
-          InkWell(
-            onTap: widget.entries.isEmpty
-                ? widget.onAdd
-                : () => setState(() => _expanded = !_expanded),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: _dotColor(widget.mealType),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.mealType.label,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          summary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: context.colors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    '${totalKcal.round()} kcal',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (widget.entries.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: AnimatedRotation(
-                        turns: _expanded ? 0.5 : 0,
-                        duration: const Duration(milliseconds: 200),
-                        child: Icon(
-                          Icons.expand_more_rounded,
-                          size: 20,
-                          color: context.colors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  IconButton(
-                    tooltip: 'Add to ${widget.mealType.label}',
-                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                    onPressed: widget.onAdd,
-                    icon: Icon(
-                      Icons.add_circle_outline_rounded,
-                      size: 21,
-                      color: context.colors.accent,
-                    ),
-                  ),
-                ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(_icon, size: 18, color: tint),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                mealType.label,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
-          ),
-          if (_expanded && widget.entries.isNotEmpty)
+            if (entries.isNotEmpty)
+              Text(
+                '${totalKcal.round()} kcal',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textSecondary,
+                ),
+              ),
+            IconButton(
+              tooltip: 'Add to ${mealType.label}',
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              onPressed: onAdd,
+              icon: Icon(
+                Icons.add_circle_outline_rounded,
+                size: 22,
+                color: colors.accent,
+              ),
+            ),
+          ],
+        ),
+        if (entries.isEmpty)
+          Material(
+            color: colors.surfaceElevated,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: onAdd,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: Text(
+                  'Nothing logged yet. Tap to add.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          for (final entry in entries)
             Padding(
-              padding: const EdgeInsets.fromLTRB(36, 0, 8, 12),
-              child: Column(
-                children: [
-                  for (final entry in widget.entries)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Row(
-                        children: [
-                          if (entry.photoDataUrl.isNotEmpty) ...[
-                            _MealThumbnail(dataUrl: entry.photoDataUrl),
-                            const SizedBox(width: 10),
-                          ],
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  entry.foodName,
-                                  style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  '${entry.calories.round()} kcal · '
-                                  'P ${entry.proteinG.round()}g · '
-                                  'C ${entry.carbsG.round()}g · '
-                                  'F ${entry.fatG.round()}g',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: context.colors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Remove meal',
-                            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                            onPressed: () => widget.onDelete(entry),
-                            icon: Icon(
-                              Icons.delete_outline_rounded,
-                              size: 19,
-                              color: context.colors.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
+              padding: const EdgeInsets.only(bottom: 8),
+              child: MealEntryCard(
+                key: ValueKey<String>(entry.id),
+                entry: entry,
+                tint: tint,
+                onDelete: () => onDelete(entry),
               ),
             ),
-        ],
-      ),
+      ],
     );
   }
 }
 
-class _MealThumbnail extends StatelessWidget {
-  const _MealThumbnail({required this.dataUrl});
-  final String dataUrl;
+/// One of the water card's eight drops; it pops when it fills.
+class _WaterDrop extends StatelessWidget {
+  const _WaterDrop({required this.filled});
+
+  final bool filled;
 
   @override
   Widget build(BuildContext context) {
-    final comma = dataUrl.indexOf(',');
-    if (comma == -1) return const SizedBox.shrink();
-    try {
-      final bytes = base64Decode(dataUrl.substring(comma + 1));
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Image.memory(bytes, width: 38, height: 38, fit: BoxFit.cover),
-      );
-    } catch (_) {
-      return const SizedBox.shrink();
-    }
+    final colors = context.colors;
+    return AnimatedScale(
+      scale: filled ? 1 : 0.8,
+      duration: AppMotion.duration(context, AppMotion.playful),
+      curve: AppMotion.spring,
+      child: AnimatedSwitcher(
+        duration: AppMotion.duration(context, AppMotion.short),
+        child: Icon(
+          filled ? Icons.water_drop_rounded : Icons.water_drop_outlined,
+          key: ValueKey<bool>(filled),
+          size: 16,
+          color: filled ? colors.protein : colors.textMuted,
+        ),
+      ),
+    );
   }
 }
