@@ -51,6 +51,10 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
+  /// One key per tab, so a screen keeps its state when the window is resized
+  /// and the shell swaps between the bottom bar and the rail.
+  final List<GlobalKey> _screenKeys = List.generate(4, (_) => GlobalKey());
+
   int _tabIndex = 0;
   late MealType _activeMealType;
 
@@ -223,20 +227,22 @@ class _AppShellState extends State<AppShell> {
       builder: (context, _) {
         final screens = [
           TodayScreen(
+            key: _screenKeys[0],
             store: widget.store,
             onOpenLog: _openLogForMeal,
             onOpenBarcode: _openBarcodeSheet,
             onOpenPhoto: _openPhotoSheet,
           ),
           LogMealScreen(
+            key: _screenKeys[1],
             store: widget.store,
             initialMealType: _activeMealType,
             onOpenBarcode: _openBarcodeSheet,
             onOpenPhoto: _openPhotoSheet,
             onDone: () => setState(() => _tabIndex = 0),
           ),
-          InsightsScreen(store: widget.store),
-          ProfileScreen(store: widget.store),
+          InsightsScreen(key: _screenKeys[2], store: widget.store),
+          ProfileScreen(key: _screenKeys[3], store: widget.store),
         ];
 
         final alertBadgeCount = widget.store.activeAlerts.length;

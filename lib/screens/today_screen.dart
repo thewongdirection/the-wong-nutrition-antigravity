@@ -596,6 +596,9 @@ class _QuickActionTile extends StatelessWidget {
   final Color color;
   final VoidCallback onTap;
 
+  /// Inner width under which the icon sits above the label.
+  static const double _stackBelowWidth = 104;
+
   @override
   Widget build(BuildContext context) {
     return Material(
@@ -611,19 +614,36 @@ class _QuickActionTile extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 17, color: color),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            // Side by side when there is room; stacked in a narrow pane so
+            // the label is never cut short.
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final glyph = Icon(icon, size: 17, color: color);
+                final text = Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
                   ),
-                ),
-              ],
+                );
+                final fitted = FittedBox(fit: BoxFit.scaleDown, child: text);
+                if (constraints.maxWidth < _stackBelowWidth) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [glyph, const SizedBox(height: 4), fitted],
+                  );
+                }
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    glyph,
+                    const SizedBox(width: 6),
+                    Flexible(child: fitted),
+                  ],
+                );
+              },
             ),
           ),
         ),

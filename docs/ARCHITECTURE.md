@@ -44,6 +44,7 @@ This document describes the application structure, multi-platform configuration 
 ├── android/                               # Android API 26–36 (compileSdk 37, targetSdk 36, FlutterFragmentActivity, least-privilege manifest)
 ├── ios/                                   # iOS 17 & 18 (IPHONEOS_DEPLOYMENT_TARGET 17.0, Info.plist privacy keys, GoogleService-Info.plist)
 ├── web/                                   # Web shell (index.html: localhost redirect, __wongCaptureCameraPhoto & __wongCompressImageToJpeg)
+├── tool/mockups/                          # Renders docs/mockups/ from the real app (five devices, dark & light); see docs/STORYBOARD.md
 └── test/                                  # Flutter unit/widget/adaptive/vision tests & Node.js server security tests
 ```
 
