@@ -163,13 +163,20 @@ class MacroProgressRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              '${consumed.round()} / $goal$unit',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: exceeded ? context.colors.danger : context.colors.textSecondary,
+            // Shrinks to fit when the pane is narrow instead of overflowing.
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  '${consumed.round()} / $goal$unit',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: exceeded ? context.colors.danger : context.colors.textSecondary,
+                  ),
               ),
+            ),
             ),
           ],
         ),

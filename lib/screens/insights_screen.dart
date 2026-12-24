@@ -233,21 +233,25 @@ class _InsightsScreenState extends State<InsightsScreen> {
                     spacing: 8,
                     runSpacing: 4,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(
-                            fmt.format(avgCalories.round()),
-                            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'kcal avg',
-                            style: TextStyle(color: context.colors.textSecondary, fontSize: 13),
-                          ),
-                        ],
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              fmt.format(avgCalories.round()),
+                              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'kcal avg',
+                              style: TextStyle(color: context.colors.textSecondary, fontSize: 13),
+                            ),
+                          ],
+                        ),
                       ),
                       Text(
                         'Goal: ${fmt.format(profile.dailyCalorieGoal)}',
