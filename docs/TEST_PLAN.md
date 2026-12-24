@@ -197,3 +197,54 @@ These cannot be exercised by `flutter test` and need a manual pass (or an integr
 | Performance and jank | Frame times while rings and bars animate, scrolling a long day, typing in search with live results, cold start, memory with many photos, battery use |
 | Real fonts and rendering | Plus Jakarta Sans loading through Google Fonts with and without a connection; text clipping at the largest system text size on the smallest supported phone |
 | App lifecycle | App left open past midnight, time zone or clock change while open, process death and restore, low storage |
+
+## Health, Drive, restore and burned calories
+
+An acceptance suite for the four features added on `claude/health-drive-restore`, written from the stated requirements by a tester who did not write the features. It lives in `test/acceptance/` and uses fakes only (no network, no plugin, sample data, plainly fake tokens). Run it in the default zone and in the two zones the date tests name:
+
+```sh
+flutter test test/acceptance
+TZ=Asia/Singapore flutter test test/acceptance
+TZ=Pacific/Honolulu flutter test test/acceptance
+```
+
+Four tests are skipped in any one zone: they check exact calendar days in UTC+8 or UTC-10 and run only under that `TZ`.
+
+A test marked `// BUG:` fails because the app does not meet a requirement. Each comment gives the cause (file and line) and what was expected against what happens. They are kept failing on purpose until the app is fixed.
+
+| Feature | Test file |
+| --- | --- |
+| A. Health Connect switch: off by default, permission asked only on switching on, declined or unavailable goes back off, remembered across a restart, not on other platforms | `acceptance/health_write_acceptance_test.dart`; `acceptance/ui_acceptance_test.dart` |
+| A. Every logged meal and water change written; deletions and water back to zero remove the record; record ids without the account id | `acceptance/health_write_acceptance_test.dart` |
+| A. Retries and re-syncs never duplicate; failures, a silent Health Connect and a revoked permission never block logging; sign-out, switch-off and dispose in the middle of a write | `acceptance/health_write_acceptance_test.dart` |
+| B. What a backup holds (profile, meals, water, body metrics, saved foods); never a token or the Gemini key in the backup bytes or in device storage; only the app's own file names touched | `acceptance/drive_backup_acceptance_test.dart` |
+| B. Latest file plus one dated copy a day, newest 7 kept, across month and year ends and 29 Feb | `acceptance/drive_backup_acceptance_test.dart`; `acceptance/http_drive_acceptance_test.dart` |
+| B. Debounce: rapid changes coalesced, a change during a run, switch off, sign-out, no token, "Back up now" | `acceptance/drive_backup_acceptance_test.dart` |
+| B. Every failure class (401, 403, 404, 429, 5xx, timeout, offline, unreadable answer) at every Drive call of a run: plain status, never a throw, never an automatic prompt, recovery on the next run | `acceptance/drive_backup_acceptance_test.dart` (fake Drive); `acceptance/http_drive_acceptance_test.dart` (real HTTP client against an in-memory Drive API) |
+| B. Token: in the Authorization header only, to Google over https, `drive.file` scope only; expiry at 55 minutes at every point of a run; reconnect | `acceptance/http_drive_acceptance_test.dart`; `acceptance/drive_backup_acceptance_test.dart` |
+| B, C. Sign-out or account switch after every Drive call, settings read and settings write of a backup, a look and a restore | `acceptance/drive_backup_acceptance_test.dart`; `acceptance/restore_acceptance_test.dart` |
+| B, C. Backup files: corrupt, truncated at every length, empty, wrong version, wrong checksum, oversize, wrong type in every field, counts mismatch; crafted files (another account's ids, huge and negative numbers, NaN, formula text, very long strings, bad photo fields, duplicate ids, future dates, extra fields, deeply nested JSON); the photo budget; that the app can read back what it writes | `acceptance/backup_file_acceptance_test.dart` |
+| C. The notice after sign-in; the one-time check; the offer; "Not now" per account and per checksum | `acceptance/restore_acceptance_test.dart` |
+| C. Restore of 0, 1 and 2,000 records; run twice; interrupted half-way and run again; never overwriting a newer record; deleted records staying deleted; damaged backups refused whole and the next valid dated copy offered | `acceptance/restore_acceptance_test.dart` |
+| B, C. Two phones on one Drive: both editing the same day, deleting on one and restoring on the other, both making the first backup, one backing up while the other restores | `acceptance/two_devices_acceptance_test.dart` |
+| D. Left = Goal - Eaten + Burned for a plain goal, Goal - Eaten when the goal already allows for activity; burned above the goal, nothing eaten, NaN, negative and huge inputs; auto-adapt with and without a body measurement; weekly sums with missing days; never saved or backed up | `acceptance/burned_calories_acceptance_test.dart` |
+| D. Refresh policy with a clock the test controls: on open, exactly 15 minutes, forced reads, coalescing, a queued day, late workouts, the range read, clamping to 0..10,000, permission never asked for automatically, revoked later, account change during a read | `acceptance/burned_calories_acceptance_test.dart` |
+| A to D. Dates and zones: UTC instants either side of local midnight in UTC+8 and UTC-10, month and year ends, 29 Feb | `acceptance/time_zone_acceptance_test.dart` |
+| A to D. The Profile card, the restore sheet and Today's calorie figures at 320 dp with text scale 2.0 (and 1.0), light and dark, touch targets of at least 48 dp, screen-reader labels | `acceptance/ui_acceptance_test.dart` |
+| A to D. Nothing prints record contents, the email, the Gemini key or a token | `acceptance/no_logging_acceptance_test.dart` |
+| Shared fakes: a Drive with hooks after every call, device storage with hooks, a Health Connect writer and an active-energy reader that behave like Health Connect, a two-phone rig | `acceptance/support.dart` |
+
+Additions to "Only testable on a real device" for these features:
+
+| Area | What to check on the device |
+| --- | --- |
+| Health Connect write permission | The system dialog on first switch-on; allow both, allow only one of nutrition and hydration, deny, deny twice ("don't ask again"); revoke in system settings while the app is open and closed; Health Connect not installed or out of date; Android 13 and Android 14+ |
+| Health Connect records | That a logged meal and each water change appear in Health Connect (and in Google Health or Fit) once, with the right day, time, energy and macros; that deleting removes them; that a second phone or a reinstall does not add copies; behaviour when the phone clock or time zone is changed |
+| Active calories from Health Connect | The read permission dialog from "Allow activity data"; that the figure matches Health Connect's own total for the day; a watch and a phone recording the same walk counted once; a workout synced hours late; a day with no data; midnight passing with the app open; resume from the background |
+| Google sign-in with the Drive scope | The consent screen showing only "files this app creates"; declining the Drive box but finishing sign-in; the account picker; reconnect after the token lapses (55 minutes, and after every restart); the web popup blocked or closed |
+| Real Google Drive | The folder and files appearing in the signed-in account's Drive and nowhere else; the newest seven dated copies; a file edited, renamed, moved to the bin or deleted by hand in Drive; two folders with the app's name; quota exceeded; the Drive API switched off in the Google Cloud project; real 401, 403, 404, 429 and 5xx answers and their wording on screen |
+| Restore with cloud sync on | The notice and the restore sheet after a real sign-in once the first sync has settled; restore into an empty account and into one that already has records; Firestore rules refusing a restored record; killing the app half-way through a restore and running it again; signing out or switching account while the sheet is open |
+| Two real devices on one account | Both backing up at the same moment; deleting on one phone and signing in on the other; one phone offline for days |
+| Network conditions | Flight mode, a captive portal, a slow or dropped connection during upload and download, and that logging a meal is never held up by any of them |
+| Storage on the device | The two switches, the "Not now" answer and the pending deletions surviving a restart and an app update; what happens after "Clear data"; that no token is in device storage or in a device backup |
+| Logs | `adb logcat` and the browser console during sign-in, backup, restore and a failed write, in a debug and a release build: no token, email, key or record contents |
