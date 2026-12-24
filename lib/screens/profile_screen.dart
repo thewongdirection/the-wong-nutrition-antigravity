@@ -9,6 +9,7 @@ import '../models/nutrition_models.dart';
 import '../services/nutrition_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive_layout.dart';
+import '../widgets/google_health_backup_card.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.store});
@@ -366,6 +367,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
         ),
+
+        const SizedBox(height: 14),
+
+        GoogleHealthBackupCard(store: store),
 
         const SizedBox(height: 14),
 
@@ -838,7 +843,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 6),
                 Text(
                   'Packaged food & barcode nutrition lookups use Open Food Facts (ODbL). '
-                  'Android body composition & weight sync uses Google Health Connect with read-only user consent.',
+                  'Android body composition & weight sync uses Google Health Connect with read-only user consent. '
+                  'Meals and water are written to Health Connect only when you turn that on.',
                   style: TextStyle(fontSize: 12, color: context.colors.textMuted),
                 ),
               ],

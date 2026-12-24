@@ -11,7 +11,7 @@ import 'package:the_wong_nutrition/services/nutrition_store.dart';
 
 import 'support.dart';
 
-const _tall = Size(412, 3600);
+const _tall = Size(412, 4200);
 
 NutritionStore _store({http.Client? visionClient, LocalSecretStore? secrets}) {
   final store = localStore(visionClient: visionClient, secrets: secrets);

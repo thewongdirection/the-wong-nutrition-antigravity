@@ -12,6 +12,7 @@ import 'widgets/adaptive_layout.dart';
 import 'widgets/barcode_scanner_sheet.dart';
 import 'widgets/meal_photo_sheet.dart';
 import 'widgets/motion/shared_axis_switcher.dart';
+import 'widgets/restore_sheet.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -63,6 +64,32 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     _activeMealType = _mealForCurrentTime();
+    widget.store.signInNotice.addListener(_showSignInNotice);
+    widget.store.restore.pendingOffer.addListener(_showRestoreOffer);
+  }
+
+  @override
+  void dispose() {
+    widget.store.signInNotice.removeListener(_showSignInNotice);
+    widget.store.restore.pendingOffer.removeListener(_showRestoreOffer);
+    super.dispose();
+  }
+
+  /// Says once, after a sign-in, what the account already holds.
+  void _showSignInNotice() {
+    final notice = widget.store.signInNotice.value;
+    if (notice == null || !mounted) return;
+    widget.store.signInNotice.value = null;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice)));
+  }
+
+  /// Offers to restore when a sign-in found a Drive backup with records
+  /// the account lacks.
+  void _showRestoreOffer() {
+    final offer = widget.store.restore.pendingOffer.value;
+    if (offer == null || !mounted) return;
+    widget.store.restore.clearPendingOffer();
+    showRestoreSheet(context, widget.store, offer: offer);
   }
 
   MealType _mealForCurrentTime() {
