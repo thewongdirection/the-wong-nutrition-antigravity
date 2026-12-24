@@ -53,3 +53,23 @@ jobs:
         with:
           name: the-wong-nutrition-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+
+  test-image:
+    # Proves the throwaway test image (docs/TEST_GUIDE.md) builds and starts.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the test image
+        run: docker build -f deploy/test/Dockerfile -t twn-test .
+
+      - name: Start it and check that it answers
+        run: |
+          docker run -d --name twn-test -e K_SERVICE=ci -e PORT=8080 -p 8080:8080 twn-test
+          for attempt in $(seq 1 20); do
+            if curl -fsS http://localhost:8080/healthz; then break; fi
+            sleep 1
+          done
+          curl -fsS -o /dev/null http://localhost:8080/
+          curl -fsS -o /dev/null http://localhost:8080/main.dart.js
+          docker logs twn-test
