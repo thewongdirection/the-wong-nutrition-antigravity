@@ -23,10 +23,10 @@ This document describes the application structure, multi-platform configuration 
 │   │   ├── image_thumbnail_compressor.dart # Dual-tier isolate JPEG compressor (<= 550 KB analysis + <= 74 KB EXIF-stripped thumb)
 │   │   ├── web_camera_bridge.dart         # Conditional JS-interop bridge (camera viewfinder + Web canvas JPEG compression)
 │   │   ├── health_connect_service.dart    # Android Health Connect read sync & FitnessGoalCalculator
-│   │   ├── health/                        # Writing meals & water to Health Connect (HealthWriter, HealthWriteService); see section 9
+│   │   ├── health/                        # Writing meals & water to Health Connect (HealthWriter, HealthWriteService), see section 9; burned calories (ActiveEnergyReader, BurnedCaloriesService, CalorieBudget), see section 10
 │   │   ├── backup/                        # Google Drive backup & restore (BackupCodec, BackupService, RestorePlanner, RestoreService); see section 9
 │   │   ├── local_settings_store.dart      # LocalSettingsStore / SecureLocalSettingsStore / MemorySettingsStore (device-only settings)
-│   │   ├── device_settings.dart           # DeviceSettings: the two switches, the restore answer, pending deletions
+│   │   ├── device_settings.dart           # DeviceSettings: the two switches, the restore answer, pending deletions, burned calories by day
 │   │   └── notification_service.dart      # MacroAlertEvaluator & flutter_local_notifications dispatcher
 │   ├── screens/
 │   │   ├── today_screen.dart              # Daily/Weekly intake ring, alerts, water, body strip, meal groups
@@ -39,6 +39,7 @@ This document describes the application structure, multi-platform configuration 
 │       ├── macro_charts.dart              # CalorieRing, MacroProgressRow, CalorieBarChart, WeightSparklineChart
 │       ├── ring_painter.dart              # Shared ring painter (calorie ring, macro rings)
 │       ├── macro_ring.dart                # MacroRing: springy per-macro ring with a count-up number
+│       ├── calorie_figures.dart           # CalorieFigures: Eaten, Burned and Left under the calorie ring, with the burned status line
 │       ├── meal_entry_card.dart           # MealEntryCard: photo-led card for one logged food
 │       ├── food_result_card.dart          # FoodResultCard: Log result with energy-split bar & springy quick add
 │       ├── macro_split_bar.dart           # MacroSplitBar: protein/carbs/fat share of a food's energy
@@ -335,3 +336,22 @@ NutritionStore (logFood, deleteMeal, addWater, saveProfile, saveBodyMetric, save
 - **Account changes**: `DriveSession` starts a new generation on every sign-in, sign-out or switch, clearing the token and folder. A backup or restore in progress checks the generation after every wait and writes nothing more; the pending offer and notice are cleared; an offer is tied to the account it was found for; the "Not now" answer and pending deletions are stored per account.
 
 Setup steps for the Google Cloud project are in [docs/GOOGLE_SETUP.md](GOOGLE_SETUP.md).
+
+## 10. Calories Burned by Activity (`lib/services/health/`)
+
+Today shows three figures under the calorie ring: **Eaten**, **Burned** and **Left**. Burned is the active energy Health Connect holds for the day, brought in automatically. The goal is shown as saved and is never changed by it.
+
+```text
+TodayScreen ──► NutritionStore.refreshBurned / allowActivityData
+                  └── burned: BurnedCaloriesService ──► ActiveEnergyReader ──► HealthConnectActiveEnergyReader (health plugin, Android)
+                        └── DeviceSettings.burnedByDay (last 30 days, per account, device only)
+NutritionStore.selectedDayBudget / currentWeekBudget ──► CalorieBudget ──► CalorieRing + CalorieFigures
+```
+
+- **What is read**: active energy only (`ACTIVE_ENERGY_BURNED`), never basal or total energy, for the selected day from local midnight to the next midnight, or to now for today. The value is kept within 0 to 10,000 kcal; a value that is not a number counts as nothing.
+- **No double counting between apps**: the read is `Health.getHealthIntervalDataFromTypes` with one interval as long as the whole range. On Android the plugin answers it with Health Connect's own aggregate (`ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL` through `aggregateGroupByDuration`), which counts only the apps in the person's Health Connect priority list and, where two apps cover the same time, only the higher one. The app never adds up raw records.
+- **The Left rule** (`CalorieBudget`, one pure class): with a plain goal, left = goal - eaten + burned. With auto-adapt on and at least one body measurement saved, the goal was derived by `FitnessGoalCalculator` from basal plus active energy, so it already allows for activity: there left = goal - eaten, burned is shown for information, and a line under the figures says so. The ring's progress and its "left / over" badge follow the same budget. Macro alerts are unchanged: they compare eaten with the goal.
+- **When it is read**: when Today comes into view, when the app returns to the foreground, when the selected day changes, on pull to refresh, after sign-in or sign-out, and while Today is on screen once the last read of that day is 15 minutes old (a one-minute timer asks; `BurnedCaloriesService` decides). One read runs at a time: a request for the same day joins it, a request for another day runs after it. A workout that reaches Health Connect late changes the figure at the next read.
+- **Permission**: no permission prompt appears on its own. Without the read permission Burned shows a dash with **Allow activity data**, which asks for `READ` on active calories only. Not Android, no Health Connect, or a failed read each show one plain line; nothing is logged.
+- **Where it is kept**: in memory, and for the last 30 days in the device's settings (`DeviceSettings.burnedByDay`, per account). Not in Firestore (the rules and documents are unchanged) and not in the Drive backup: Health Connect is the source and the figure is read again on demand. The existing body-metric sync still saves its own "Active" figure for the day it runs; the two are independent.
+- **Weekly view**: burned is the sum over the days of the week that have a figure.

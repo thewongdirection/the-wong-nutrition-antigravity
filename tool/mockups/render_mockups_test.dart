@@ -18,6 +18,8 @@ import 'package:the_wong_nutrition/data/sg_food_id_catalog.dart';
 import 'package:the_wong_nutrition/main.dart';
 import 'package:the_wong_nutrition/models/nutrition_models.dart';
 import 'package:the_wong_nutrition/screens/today_screen.dart';
+import 'package:the_wong_nutrition/services/health/active_energy_reader.dart';
+import 'package:the_wong_nutrition/services/local_settings_store.dart';
 import 'package:the_wong_nutrition/services/nutrition_store.dart';
 
 /// One device the mockups are rendered for.
@@ -84,8 +86,27 @@ Future<void> _loadFonts() async {
   ]);
 }
 
+/// Sample burned calories, standing in for Health Connect.
+class _SampleActiveEnergy implements ActiveEnergyReader {
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<ActiveEnergyAccess> checkAccess() async => ActiveEnergyAccess.granted;
+
+  @override
+  Future<ActiveEnergyAccess> requestAccess() async => ActiveEnergyAccess.granted;
+
+  @override
+  Future<double?> readKcal(DateTime start, DateTime end) async => 320;
+}
+
 Future<NutritionStore> _sampleStore() async {
-  final store = NutritionStore(enableFirebase: false);
+  final store = NutritionStore(
+    enableFirebase: false,
+    activeEnergyReader: _SampleActiveEnergy(),
+    settingsStore: MemorySettingsStore(),
+  );
   await store.saveProfile(UserProfile.defaults());
   final photo =
       'data:image/jpeg;base64,'

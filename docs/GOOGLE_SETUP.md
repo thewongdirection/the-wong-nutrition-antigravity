@@ -37,6 +37,7 @@ Nothing new is needed if sign-in already works. Drive access uses the same Googl
   1. A **health apps declaration** in Play Console (**App content > Health apps**, shown as **Health Connect** in older consoles), listing the data types used: read weight, body fat, lean body mass, height, basal metabolic rate, active calories and steps; write nutrition and hydration.
   2. A **privacy policy** at a public address, linked in Play Console, that says what health data is read and written and why. Google also expects the app to show it when Android asks why the app wants health access; the app does not have that screen yet.
 - To check what was written, open **Health Connect > Data and access > Nutrition** (or **Hydration**) on the phone.
+- **Burned calories on Today**: tap **Allow activity data** under the calorie ring and allow active calories. After that the figure updates by itself. It is Health Connect's own total of active calories, so the watch or fitness app has to be saving **active calories burned** to Health Connect (check under **Health Connect > Data and access > Activity**), and where two apps record the same workout Health Connect counts the one that is higher under **Data sources and priority**. An app that only saves total calories gives no burned figure.
 
 ## 5. iPhone
 
@@ -58,3 +59,6 @@ There is no Health Connect on iPhone, so the Health Connect switch is shown disa
 | Sign-in fails after adding the scope | Your account is not a test user while the consent screen is in Testing (step 2) |
 | "Health Connect is not available on this phone" | Health Connect is not installed (Android 13 or earlier) |
 | The Health Connect switch goes back to off | Nutrition or hydration was not allowed in the permission screen |
+| Burned shows a dash with "Allow activity data" | Reading active calories has not been allowed yet |
+| Burned stays at 0 after a workout | The fitness app has not synced to Health Connect yet, does not save active calories there, or is missing from **Data sources and priority** for Activity |
+| Burned shows but Left does not grow | **Auto-adapt targets from Health Connect** is on and has built the goal from your activity already; turn it off in Profile for a fixed goal that burned adds to |

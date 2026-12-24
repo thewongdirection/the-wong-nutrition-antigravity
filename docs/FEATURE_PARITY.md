@@ -44,7 +44,8 @@ Each feature has regression tests under `test/regression/`; see `docs/TEST_PLAN.
 | Meals grouped by breakfast, lunch, dinner, snacks, with add and remove | Changed look: photo-led cards |
 | Collapse and expand a meal group, with a one-line preview | Restyled (closed by default as before; rotating chevron, animated size, photo-led cards when open; open groups are remembered while the app is open) |
 | "0 kcal" on an empty meal | Restyled |
-| Pull to refresh runs Health Connect sync (Android) | Restyled |
+| Pull to refresh runs Health Connect sync (Android) | Restyled; also reads burned calories again |
+| Eaten, Burned and Left as three figures under the calorie ring, goal unchanged | Added |
 | Water: add or remove 250 ml, litres against goal, eight markers | Restyled (drops, haptic) |
 
 ## Logging
@@ -93,6 +94,7 @@ Each feature has regression tests under `test/regression/`; see `docs/TEST_PLAN.
 | Goal calculator (cut, maintain, recomp, lean bulk), auto-adapt after a new metric | Same |
 | Daily and weekly approaching and exceeded alerts, with Android notifications | Same |
 | Write meals and water back to Google's health data | Added: Profile switch (off by default), Android Health Connect only |
+| Calories burned by activity brought in from Health Connect and counted towards what is left | Added: automatic once activity data is allowed, Android Health Connect only; not added a second time when auto-adapt has already built the goal from activity |
 | Health data on iPhone | Planned (the reference has no iPhone health code) |
 
 ## Insights and Profile

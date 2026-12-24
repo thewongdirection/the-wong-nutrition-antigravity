@@ -20,6 +20,10 @@ import 'backup/store_backup_source.dart';
 import 'backup/tombstone_log.dart';
 import 'device_settings.dart';
 import 'food_database_service.dart';
+import 'health/active_energy_reader.dart';
+import 'health/burned_calories_service.dart';
+import 'health/calorie_budget.dart';
+import 'health/health_connect_active_energy_reader.dart';
 import 'health/health_connect_writer.dart';
 import 'health/health_write_service.dart';
 import 'health/health_writer.dart';
@@ -37,6 +41,7 @@ class NutritionStore extends ChangeNotifier {
     NotificationService? notifications,
     MealPhotoAnalyzerService? photoAnalyzer,
     HealthWriter? healthWriter,
+    ActiveEnergyReader? activeEnergyReader,
     LocalSettingsStore? settingsStore,
     DriveAuth? driveAuth,
     DriveBackupClient? driveClient,
@@ -56,6 +61,10 @@ class NutritionStore extends ChangeNotifier {
       writer: healthWriter ?? HealthConnectWriter(),
       settings: settings,
     );
+    burned = BurnedCaloriesService(
+      reader: activeEnergyReader ?? HealthConnectActiveEnergyReader(),
+      settings: settings,
+    )..addListener(_safeNotify);
     _driveSession = DriveSession(
       auth: driveAuth ??
           (enableFirebase ? FirebaseDriveAuth(() => _auth) : const UnsupportedDriveAuth()),
@@ -98,6 +107,9 @@ class NutritionStore extends ChangeNotifier {
 
   /// Copies meals and water to Health Connect while its switch is on.
   late final HealthWriteService healthWrite;
+
+  /// Calories burned by activity, read from Health Connect.
+  late final BurnedCaloriesService burned;
 
   /// Saves the account's records to its Google Drive while its switch is on.
   late final BackupService backup;
@@ -189,6 +201,44 @@ class NutritionStore extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// Whether the calorie goal already holds an allowance for activity. With
+  /// auto-adapt on, every saved body measurement re-derives the goal from
+  /// basal plus active energy, so from the first measurement on it does.
+  bool get goalIncludesActivity =>
+      _profile.healthConnectAutoAdapt && _bodyMetrics.isNotEmpty;
+
+  /// The selected day's calories: eaten, burned and what is left.
+  CalorieBudget get selectedDayBudget => CalorieBudget.of(
+        goal: _profile.dailyCalorieGoal,
+        eaten: selectedDayTotals.calories,
+        burned: burned.kcalFor(selectedDateKey),
+        goalIncludesActivity: goalIncludesActivity,
+      );
+
+  /// The same for the Monday..Sunday week containing [selectedDate], with
+  /// burned summed over the days that have a figure.
+  CalorieBudget get currentWeekBudget {
+    final start = _weekStart(_selectedDate);
+    return CalorieBudget.of(
+      goal: _profile.weeklyCalorieGoal,
+      eaten: currentWeekTotals.calories,
+      burned: burned.totalFor([
+        for (var i = 0; i < 7; i++)
+          InputSanitizer.formatDateKey(DateTime(start.year, start.month, start.day + i)),
+      ]),
+      goalIncludesActivity: goalIncludesActivity,
+    );
+  }
+
+  /// Reads the selected day's burned calories again. Not forced, a day read
+  /// in the last 15 minutes is left alone. Never asks for permission.
+  Future<void> refreshBurned({bool force = false}) =>
+      burned.refresh(ownerId: backupOwnerId, day: _selectedDate, force: force);
+
+  /// Asks for permission to read active calories, from the Today button.
+  Future<void> allowActivityData() =>
+      burned.requestAccess(ownerId: backupOwnerId, day: _selectedDate);
 
   /// Current Monday..Sunday week totals containing [selectedDate].
   MacroTotals get currentWeekTotals {
@@ -286,6 +336,7 @@ class NutritionStore extends ChangeNotifier {
     // Sign-out ends the Drive session before this event arrives, so the
     // status line is brought up to date here as well.
     backup.refreshStatus();
+    unawaited(refreshBurned(force: true));
 
     if (nextUser == null) {
       _syncStatus = SyncStatus.signedOut;
@@ -532,6 +583,7 @@ class NutritionStore extends ChangeNotifier {
   void selectDate(DateTime date) {
     _selectedDate = DateTime(date.year, date.month, date.day);
     _safeNotify();
+    unawaited(refreshBurned(force: true));
   }
 
   Future<bool> signInWithGoogle() async {
@@ -1058,6 +1110,7 @@ class NutritionStore extends ChangeNotifier {
     backup.dispose();
     restore.dispose();
     healthWrite.dispose();
+    burned.dispose();
     signInNotice.dispose();
     foodDb.dispose();
     photoAnalyzer.dispose();

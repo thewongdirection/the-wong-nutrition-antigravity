@@ -5,8 +5,8 @@ import 'local_settings_store.dart';
 
 /// The app's device-local settings, read and written through a
 /// [LocalSettingsStore]. The two switches belong to the device; the restore
-/// answer and the list of deletions belong to one account and are ignored
-/// for any other.
+/// answer, the list of deletions and the burned calories belong to one
+/// account and are ignored for any other.
 class DeviceSettings {
   DeviceSettings(this._store);
 
@@ -14,9 +14,12 @@ class DeviceSettings {
   static const String driveBackupKey = 'drive_backup_enabled';
   static const String dismissedRestoreKey = 'restore_dismissed';
   static const String tombstonesKey = 'pending_tombstones';
+  static const String burnedKey = 'burned_by_day';
 
   /// How many deletions are remembered on the device between backups.
   static const int maxPendingTombstones = 500;
+
+  static final RegExp _dateKey = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
   final LocalSettingsStore _store;
 
@@ -63,6 +66,20 @@ class DeviceSettings {
       _owned(ownerId, [for (final t in kept) t.toMap()]),
     );
   }
+
+  /// Active kcal read from Health Connect for [ownerId], by date key.
+  Future<Map<String, double>> burnedByDay(String ownerId) async {
+    final saved = _readOwned(await _store.read(burnedKey), ownerId);
+    if (saved is! Map) return const {};
+    return {
+      for (final entry in saved.entries)
+        if (entry.key case final String day when _dateKey.hasMatch(day))
+          if (entry.value case final num kcal) day: kcal.toDouble(),
+    };
+  }
+
+  Future<void> setBurnedByDay(String ownerId, Map<String, double> kcalByDay) =>
+      _store.write(burnedKey, _owned(ownerId, kcalByDay));
 
   static String _owned(String ownerId, Object value) =>
       jsonEncode({'owner': ownerId, 'value': value});

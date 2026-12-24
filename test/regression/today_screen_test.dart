@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:the_wong_nutrition/models/nutrition_models.dart';
 import 'package:the_wong_nutrition/services/nutrition_store.dart';
+import 'package:the_wong_nutrition/widgets/calorie_figures.dart';
 import 'package:the_wong_nutrition/widgets/macro_charts.dart';
 import 'package:the_wong_nutrition/widgets/macro_ring.dart';
 import 'package:the_wong_nutrition/widgets/meal_entry_card.dart';
@@ -477,7 +478,13 @@ void main() {
       );
       await pumpApp(tester, store, size: _tall);
       expect(find.text('71.4 kg'), findsOneWidget);
-      expect(find.text('—'), findsOneWidget);
+      // One dash is the unknown body fat; the other is the burned figure,
+      // which has no Health Connect to read from in this test.
+      expect(find.text('—'), findsNWidgets(2));
+      expect(
+        find.descendant(of: find.byType(CalorieFigures), matching: find.text('—')),
+        findsOneWidget,
+      );
       expect(find.text('457 kcal'), findsOneWidget);
       expect(find.text('12,345'), findsOneWidget);
     });

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/health/calorie_budget.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_theme.dart';
 import 'motion/animated_count.dart';
@@ -14,11 +15,17 @@ class CalorieRing extends StatelessWidget {
     required this.consumed,
     required this.goal,
     required this.periodLabel,
+    this.burnedCredit = 0,
     this.size = 186,
   });
 
   final double consumed;
+
+  /// The goal as saved. It is shown unchanged whatever was burned.
   final int goal;
+
+  /// Calories burned by activity that add room to eat (see [CalorieBudget]).
+  final double burnedCredit;
   final String periodLabel;
   final double size;
 
@@ -27,10 +34,16 @@ class CalorieRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final safeGoal = goal <= 0 ? 2000 : goal;
-    final ratio = (consumed / safeGoal).clamp(0.0, 1.35);
-    final exceeded = consumed > safeGoal;
-    final remaining = (safeGoal - consumed).round();
+    final budget = CalorieBudget.of(
+      goal: goal,
+      eaten: consumed,
+      burned: burnedCredit,
+      goalIncludesActivity: false,
+    );
+    final safeGoal = budget.goal;
+    final ratio = budget.ratio.clamp(0.0, 1.0);
+    final exceeded = budget.exceeded;
+    final remaining = budget.left.round();
     final fmt = NumberFormat('#,###');
 
     final accentColor = exceeded ? context.colors.danger : context.colors.accent;
@@ -39,7 +52,7 @@ class CalorieRing extends StatelessWidget {
     return TweenAnimationBuilder<double>(
       // `begin` applies to the first sweep only; later changes continue from
       // wherever the ring currently is.
-      tween: Tween<double>(begin: 0, end: ratio.clamp(0.0, 1.0)),
+      tween: Tween<double>(begin: 0, end: ratio),
       duration: AppMotion.duration(context, AppMotion.playful),
       curve: AppMotion.spring,
       builder: (context, animatedValue, _) {
