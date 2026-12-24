@@ -8,7 +8,7 @@ This document details the authentication, authorization, mobile platform hardeni
 
 - Users authenticate with Google (`GoogleAuthProvider` with `prompt: select_account` and the `drive.file` scope, section 10) via `signInWithPopup` on Web and `signInWithProvider` on Android and iOS (`lib/services/nutrition_store.dart`).
 - On Web, `web/index.html` normalizes `127.0.0.1` to `localhost` to avoid OAuth domain mismatches during local development. If a popup is blocked inside an embedded preview, `NutritionStore` sets `popupFallbackNeeded` and `TodayScreen` instructs the user to open the app directly in a browser tab.
-- `FirestoreErrorInfo.logAndFormat` (`lib/firebase/firebase_config.dart`) suppresses user email addresses and debug console printing outside `kDebugMode` to prevent PII leakage in release builds.
+- `FirestoreErrorInfo.logAndFormat` (`lib/firebase/firebase_config.dart`) prints nothing outside `kDebugMode`. In a debug build the line holds only the operation and the collection, with every document id replaced (`Firestore Error: write mealEntries/{id}`, see `pathShape`): never the account id, the email address, a record id or the error's own text.
 
 ### Owner-Scoped Cloud Firestore Rules (`firestore.rules`)
 
@@ -168,7 +168,7 @@ node --test test/server_security_test.mjs
 - **Token in memory only**: the OAuth access token comes from the Google sign-in (`UserCredential.credential.accessToken`) and is held by `DriveAuth` in memory with the time it was obtained. It is never written to device storage, to Firestore or into a backup, and never logged or put in an error or status message. It is dropped on sign-out, on an account switch, when Drive answers `401`, and 55 minutes after it was obtained. No refresh token is requested or stored.
 - **No silent prompts**: with no token the status reads "Reconnect Google Drive" and only the button in Profile runs the Google flow again.
 - **Header only**: the token is sent only in the `Authorization` header to `www.googleapis.com` over HTTPS. Drive ids are checked against `^[A-Za-z0-9_-]{1,128}$` before they are put in a URL or query.
-- **One account at a time**: every sign-in, sign-out or account switch starts a new `DriveSession` generation. A backup or restore in progress stops before its next write, and the next account starts with no token, no pending restore offer and none of the previous account's "Not now" answer.
+- **One account at a time**: every sign-in, sign-out or account switch starts a new `DriveSession` generation. A backup, a look for a backup or a restore in progress stops at its next step: it asks Drive for nothing more (so the new account's token is never used for the previous account's files) and writes nothing more. The next account starts with no token, no pending restore offer and none of the previous account's "Not now" answer.
 
 ### What a backup contains
 
@@ -182,22 +182,25 @@ A backup is used only if every check passes; otherwise the **whole file** is ref
 
 | Check | Refused as |
 | --- | --- |
-| Larger than 20 MB (also enforced on the download) | `tooLarge` |
+| Larger than 20 MiB (refused before it is parsed) | `tooLarge` |
 | Not UTF-8 JSON, empty, or cut short | `notJson` |
-| Not an object with exactly the expected keys; `app` is not `the-wong-nutrition`; a record with a missing, extra or wrongly typed field; a non-finite number; an impossible date or unreadable timestamp; a repeated id; a malformed `deleted` entry; more than 20,000 records in a list or 2,000 deletions | `wrongShape` |
+| Not an object with exactly the expected keys; `app` is not `the-wong-nutrition`; a record with a missing, extra or wrongly typed field; a non-finite number; an impossible date or unreadable timestamp; a repeated id; a malformed `deleted` entry; more than 100,000 records in a list or 2,000 deletions | `wrongShape` |
 | `schemaVersion` is not `1` | `wrongSchemaVersion` |
 | `counts` does not match the lists | `countsMismatch` |
 | CRC-32 of the canonical payload does not match `checksum` | `badChecksum` |
 
 - The checksum detects damage and accidental edits. It is not a signature: someone who can write to the person's Drive folder could produce a valid file. That is why decoding does not trust the contents either.
 - **Sanitised on the way in**: every record is rebuilt through its model's `fromMap` (`InputSanitizer` bounds, control-character stripping, the `photoDataUrl` allowlist) before it is used.
+- **Never written larger than it can be read**: `BackupCodec.tryEncode` applies the same limits when writing. Photos are left out, oldest first, until the file fits; if the records alone do not fit, nothing is uploaded and the status says so.
+- **Another account's backup is refused whole**: when the profile in a backup names another account, or none of its meals, body metrics and saved foods carries the signed-in account's id, nothing in it is restored, the profile (name, email, goals) and water totals included.
+- **A timestamp is not believed beyond its backup**: a record stamped more than a day after the backup's own `createdAtUtc` never replaces the account's copy, so a crafted far-future date cannot overwrite a newer real record.
 - **Restore goes through the normal write paths**: restored records are written with the store's own methods, so `firestore.rules` (owner, id prefix, field lists, bounds, immutable fields) apply exactly as for any other write. Records whose id does not start with the signed-in account's id are never written, and the owner of every restored record is set to the signed-in account.
-- A newer record in the account is never overwritten by a backup; deleted records are never brought back.
+- A newer record in the account is never overwritten by a backup. A deleted record is not brought back when the deletion is listed in any readable copy of the latest backup or known to the device (its own deletions and those it has seen in Drive, kept after they are backed up). One limit remains: a deletion made on a phone that has not backed up since is unknown everywhere else. The check after sign-in therefore does not offer a record that an account still in use lacks; "Restore from Google Drive" in Profile lists it, and restoring there brings it back.
 
 ### Device-local settings (`LocalSettingsStore`)
 
-The two switches, the "Not now" answer and the pending list of deleted ids are stored with `flutter_secure_storage` (same storage as the Gemini key), never in Firestore. The last two are stored with the account id they belong to and ignored for any other account.
+The two switches, the "Not now" answer, the deleted ids (pending and backed up), the ids of records waiting to be written to Health Connect, the last version of each day's water record and the burned calories by day are stored with `flutter_secure_storage` (same storage as the Gemini key), never in Firestore. Everything but the switches and the water versions is stored per account, each account's value beside the others' under its account id, and is never read for another account. The list waiting for Health Connect names records only (`meal/<id>`, `water/<date>`); it holds no name, amount or other content. When the permission to read active calories is refused, the saved burned figures are removed.
 
 ### Tests
 
-`test/backup/` and `test/health/` cover the codec's refusals, the restore rules, the Drive client's failure mapping with a fake `http.Client`, token expiry, account switching, and that no token or key appears in a backup.
+`test/backup/`, `test/health/` and `test/acceptance/` cover the codec's refusals and size limits, the restore rules, the Drive client's failure mapping with a fake `http.Client`, token expiry, account switching at every step, per-account device settings, and that no token, key, email or record content appears in a backup's surroundings or in anything printed (`test/firebase/firestore_log_line_test.dart` for the debug line).

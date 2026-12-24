@@ -210,7 +210,20 @@ TZ=Pacific/Honolulu flutter test test/acceptance
 
 Four tests are skipped in any one zone: they check exact calendar days in UTC+8 or UTC-10 and run only under that `TZ`.
 
-A test marked `// BUG:` fails because the app does not meet a requirement. Each comment gives the cause (file and line) and what was expected against what happens. They are kept failing on purpose until the app is fixed.
+A test marked `// BUG:` was written against a defect: it failed because the app did not meet a requirement. Each comment gives the cause (file and line at the time) and what was expected against what happened. The 20 defects and 3 gaps the suite found (26 failing tests) are fixed in the app and every test passes; the comments are kept as the record of what each test guards against. No acceptance test was skipped or loosened. One was reworded: "a figure tampered with in device storage is clamped when loaded" used a refused permission only to keep a read from replacing the saved figures, which contradicted the fix for "revoked later" (a refused permission now drops them); it uses "Health Connect not available" for that instead.
+
+What was fixed, by area:
+
+| Area | Fixed |
+| --- | --- |
+| Deleted records | The sign-in check no longer offers back what an account in use lacks; deletions are kept per account, kept after they are backed up, read from Drive again on every backup, never shortened by a missing, damaged or oversize file, and no longer capped at 500 between backups |
+| Backup files | Another account's backup is refused whole; a record stamped later than its backup is not believed; the app never writes a file it would refuse (same limits both ways, photos give way first, "too large" said plainly); an oversize latest file falls back to a dated copy; two files of one name become one |
+| Accounts and logs | "Not now" is saved per account and for the offer's own account; a look for a backup stops at once on an account switch; the debug line for a failed cloud write holds no email, account id or record id |
+| Health and figures | Water versions always rise; a refused write waits and is retried; burned reads as not available once the permission is gone; figures stay finite numbers |
+| Backup runs | A change made during a failing run is backed up; a failed run is retried after 1, 5 and 15 minutes |
+| Saved foods with cloud sync off | Kept under an id that carries the account, so they are restored |
+
+Unit tests for the logic added by these fixes: `backup/per_account_settings_test.dart`, `backup/backup_reader_test.dart`, `backup/backup_limits_test.dart`, `backup/restore_rules_test.dart`, `backup/backup_retry_and_duplicates_test.dart`, `health/health_write_retry_test.dart`, `firebase/firestore_log_line_test.dart`.
 
 | Feature | Test file |
 | --- | --- |
@@ -244,7 +257,8 @@ Additions to "Only testable on a real device" for these features:
 | Google sign-in with the Drive scope | The consent screen showing only "files this app creates"; declining the Drive box but finishing sign-in; the account picker; reconnect after the token lapses (55 minutes, and after every restart); the web popup blocked or closed |
 | Real Google Drive | The folder and files appearing in the signed-in account's Drive and nowhere else; the newest seven dated copies; a file edited, renamed, moved to the bin or deleted by hand in Drive; two folders with the app's name; quota exceeded; the Drive API switched off in the Google Cloud project; real 401, 403, 404, 429 and 5xx answers and their wording on screen |
 | Restore with cloud sync on | The notice and the restore sheet after a real sign-in once the first sync has settled; restore into an empty account and into one that already has records; Firestore rules refusing a restored record; killing the app half-way through a restore and running it again; signing out or switching account while the sheet is open |
-| Two real devices on one account | Both backing up at the same moment; deleting on one phone and signing in on the other; one phone offline for days |
+| Two real devices on one account | Both backing up at the same moment (one file of each name afterwards); deleting on one phone and signing in on the other; one phone offline for days; a deletion on a phone that never backs up, then "Restore from Google Drive" on another |
+| Health Connect retries | A write refused while the permission is off, then written after it is given back, on resume and after a restart; "N changes waiting to sync" on the Profile card |
 | Network conditions | Flight mode, a captive portal, a slow or dropped connection during upload and download, and that logging a meal is never held up by any of them |
-| Storage on the device | The two switches, the "Not now" answer and the pending deletions surviving a restart and an app update; what happens after "Clear data"; that no token is in device storage or in a device backup |
+| Storage on the device | The two switches, the "Not now" answer, the deletions and the changes waiting for Health Connect surviving a restart and an app update, for two accounts on one phone; what happens after "Clear data"; that no token is in device storage or in a device backup |
 | Logs | `adb logcat` and the browser console during sign-in, backup, restore and a failed write, in a debug and a release build: no token, email, key or record contents |
