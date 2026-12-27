@@ -68,7 +68,7 @@ This document describes the application structure, multi-platform configuration 
 
 `NutritionStore` (`lib/services/nutrition_store.dart`) is a `ChangeNotifier` injected from `main.dart` into `AppShell` and all four screens.
 
-- Subscribes to `FirebaseAuth.instance.authStateChanges()`. When a user signs in, `_attachFirestoreListeners` opens 6 owner-scoped `.snapshots()` streams and clears local state on sign-out.
+- Subscribes to `FirebaseAuth.instance.authStateChanges()`. When a user signs in, `_attachFirestoreListeners` opens 6 owner-scoped `.snapshots()` streams and clears local state on sign-out. The five record collections go through `ownerRecords` (`lib/firebase/owner_records.dart`), which has no limit: Firestore answers in document id order, so a limit would hide the newest records and leave them out of backups.
 - Supports offline/in-memory execution in tests via `NutritionStore(enableFirebase: false)`.
 - Any write action (`logFood`, `addWater`, `saveProfile`, `saveBodyMetric`, `syncHealthConnect`, `saveCustomFood`) invokes `_ensureAuthenticatedForWrite()` when Firebase is enabled, prompting Google Sign-In if signed out.
 - After its own write succeeds, each action tells `healthWrite` and `backup` (section 9). Those calls are not awaited and cannot throw, so they never affect the write.

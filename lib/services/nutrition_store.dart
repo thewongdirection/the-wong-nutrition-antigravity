@@ -6,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../firebase/firebase_config.dart';
+import '../firebase/owner_records.dart';
 import '../models/nutrition_models.dart';
 import 'backup/account_notice.dart';
 import 'backup/backup_data_source.dart';
@@ -416,12 +417,7 @@ class NutritionStore extends ChangeNotifier {
     );
 
     _firestoreSubs.add(
-      db
-          .collection('mealEntries')
-          .where('ownerId', isEqualTo: user.uid)
-          .limit(200)
-          .snapshots()
-          .listen(
+      ownerRecords(db, 'mealEntries', user.uid).snapshots().listen(
         (snap) {
           final list = snap.docs
               .map((d) => MealEntry.fromMap(d.id, d.data()))
@@ -445,12 +441,7 @@ class NutritionStore extends ChangeNotifier {
     );
 
     _firestoreSubs.add(
-      db
-          .collection('hydrationLogs')
-          .where('ownerId', isEqualTo: user.uid)
-          .limit(60)
-          .snapshots()
-          .listen(
+      ownerRecords(db, 'hydrationLogs', user.uid).snapshots().listen(
         (snap) {
           final next = <String, int>{};
           final updatedAt = <String, String>{};
@@ -485,12 +476,7 @@ class NutritionStore extends ChangeNotifier {
     );
 
     _firestoreSubs.add(
-      db
-          .collection('bodyMetrics')
-          .where('ownerId', isEqualTo: user.uid)
-          .limit(90)
-          .snapshots()
-          .listen(
+      ownerRecords(db, 'bodyMetrics', user.uid).snapshots().listen(
         (snap) {
           final list = snap.docs
               .map((d) => BodyMetric.fromMap(d.id, d.data()))
@@ -513,12 +499,7 @@ class NutritionStore extends ChangeNotifier {
     );
 
     _firestoreSubs.add(
-      db
-          .collection('customFoods')
-          .where('ownerId', isEqualTo: user.uid)
-          .limit(200)
-          .snapshots()
-          .listen(
+      ownerRecords(db, 'customFoods', user.uid).snapshots().listen(
         (snap) {
           final list = snap.docs
               .map((d) => FoodItem.fromCustomFoodMap(d.id, d.data()))
@@ -540,12 +521,7 @@ class NutritionStore extends ChangeNotifier {
     );
 
     _firestoreSubs.add(
-      db
-          .collection('macroAlerts')
-          .where('ownerId', isEqualTo: user.uid)
-          .limit(60)
-          .snapshots()
-          .listen(
+      ownerRecords(db, 'macroAlerts', user.uid).snapshots().listen(
         (snap) {
           final list = snap.docs
               .map((d) => MacroAlert.fromMap(d.id, d.data()))
