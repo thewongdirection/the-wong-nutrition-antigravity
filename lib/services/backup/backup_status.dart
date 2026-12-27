@@ -10,6 +10,10 @@ enum BackupPhase {
 
   /// There is no usable Drive token; the person must reconnect.
   needsReconnect,
+
+  /// The account's records have not all arrived from the cloud yet. The
+  /// backup waits, so a full one is never replaced with less.
+  waitingForRecords,
   backingUp,
 
   /// On and connected; [BackupStatus.lastBackupAt] says when it last ran.
@@ -39,6 +43,7 @@ class BackupStatus {
         BackupPhase.signedOut => 'Sign in with Google to back up.',
         BackupPhase.off => 'Backup is off.',
         BackupPhase.needsReconnect => 'Reconnect Google Drive to back up.',
+        BackupPhase.waitingForRecords => 'Waiting for your records to load before backing up.',
         BackupPhase.backingUp => 'Backing up…',
         BackupPhase.idle => lastBackupAt == null
             ? 'Not backed up yet.'

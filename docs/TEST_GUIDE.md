@@ -14,12 +14,13 @@ This guide puts a throwaway test version of the app online and walks through thr
 These steps are yours, because they use your Google Cloud and Firebase consoles. They work from a phone browser or a PC. Nothing here changes the live service.
 
 1. Open Cloud Shell at <https://shell.cloud.google.com> and choose the project that runs the live app.
-2. Fetch the test branch and place the container recipe at the top:
+2. Fetch the code and place the container recipe and its upload list at the top:
 
    ```sh
-   git clone --depth 1 --branch claude/health-drive-restore https://github.com/thewongdirection/the-wong-nutrition-antigravity.git twn-test
+   git clone --depth 1 https://github.com/thewongdirection/the-wong-nutrition-antigravity.git twn-test
    cd twn-test
    cp deploy/test/Dockerfile .
+   cp deploy/test/gcloudignore .gcloudignore
    ```
 
 3. Build and start a separate service named `the-wong-nutrition-test`:

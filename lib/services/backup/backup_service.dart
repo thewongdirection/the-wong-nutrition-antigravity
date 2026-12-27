@@ -57,6 +57,9 @@ class BackupService {
   bool _enabled = false;
   bool _running = false;
   bool _changedWhileRunning = false;
+
+  /// A backup was asked for before the account's records had all arrived.
+  bool _waitingForRecords = false;
   bool _disposed = false;
   Timer? _timer;
   DateTime? _lastBackupAt;
@@ -92,6 +95,7 @@ class BackupService {
     _tooLarge = false;
     _retries = 0;
     _changedWhileRunning = false;
+    _waitingForRecords = false;
     refreshStatus();
   }
 
@@ -106,6 +110,15 @@ class BackupService {
     }
     _timer?.cancel();
     _timer = Timer(debounce, () => unawaited(backUpNow()));
+  }
+
+  /// The account's records have all arrived: makes the backup that was
+  /// waiting for them, if any.
+  void recordsLoaded() {
+    refreshStatus();
+    if (!_waitingForRecords) return;
+    _waitingForRecords = false;
+    noteChange();
   }
 
   /// A record was deleted in the app. It is remembered whether or not
@@ -142,6 +155,11 @@ class BackupService {
     final ownerId = source.ownerId;
     if (_disposed || _running || !_enabled || ownerId == null) return false;
     if (session.auth.accessToken == null) {
+      refreshStatus();
+      return false;
+    }
+    if (!source.hasAllRecords) {
+      _waitingForRecords = true;
       refreshStatus();
       return false;
     }
@@ -305,6 +323,7 @@ class BackupService {
     if (session.auth.accessToken == null) {
       return const BackupStatus(BackupPhase.needsReconnect);
     }
+    if (!source.hasAllRecords) return const BackupStatus(BackupPhase.waitingForRecords);
     if (_tooLarge) return const BackupStatus(BackupPhase.tooLarge);
     final failure = _lastFailure;
     if (failure != null) return BackupStatus(BackupPhase.failed, failure: failure);

@@ -148,6 +148,7 @@ class NutritionStore extends ChangeNotifier {
   final List<StreamSubscription<dynamic>> _firestoreSubs = [];
 
   final Set<String> _collectionsLoaded = {};
+  final Set<String> _collectionsComplete = {};
   Timer? _firstSyncTimer;
   bool _firstSyncSettled = false;
   bool _signInCheckPending = false;
@@ -181,6 +182,11 @@ class NutritionStore extends ChangeNotifier {
   /// Whether the account's records are all here: always with cloud sync
   /// off, and once the first cloud sync has settled with it on.
   bool get accountRecordsLoaded => !enableFirebase || _firstSyncSettled;
+
+  /// Whether every collection really arrived. Unlike [accountRecordsLoaded]
+  /// it stays false when the first sync timed out or part of it failed.
+  bool get hasAllAccountRecords =>
+      !enableFirebase || _collectionsComplete.containsAll(_syncedCollections);
 
   BodyMetric? get latestBodyMetric =>
       _bodyMetrics.isEmpty ? null : _bodyMetrics.first;
@@ -392,7 +398,7 @@ class NutritionStore extends ChangeNotifier {
           _syncStatus = SyncStatus.synced;
           _statusMessage = 'Cloud synced';
           _safeNotify();
-          _markLoaded('userProfiles');
+          _markLoaded('userProfiles', complete: !(!snap.exists && snap.metadata.isFromCache));
         },
         onError: (Object err) {
           FirestoreErrorInfo.logAndFormat(
@@ -404,7 +410,7 @@ class NutritionStore extends ChangeNotifier {
           _syncStatus = SyncStatus.error;
           _statusMessage = 'Sync permission error.';
           _safeNotify();
-          _markLoaded('userProfiles');
+          _markLoaded('userProfiles', complete: false);
         },
       ),
     );
@@ -424,7 +430,7 @@ class NutritionStore extends ChangeNotifier {
           _allMeals = list;
           _syncStatus = SyncStatus.synced;
           _safeNotify();
-          _markLoaded(BackupCollection.meals);
+          _markLoaded(BackupCollection.meals, complete: !(snap.docs.isEmpty && snap.metadata.isFromCache));
         },
         onError: (Object err) {
           FirestoreErrorInfo.logAndFormat(
@@ -433,7 +439,7 @@ class NutritionStore extends ChangeNotifier {
             'mealEntries',
             currentUser: user,
           );
-          _markLoaded(BackupCollection.meals);
+          _markLoaded(BackupCollection.meals, complete: false);
         },
       ),
     );
@@ -464,7 +470,7 @@ class NutritionStore extends ChangeNotifier {
           _hydrationByDate = next;
           _hydrationUpdatedAt = updatedAt;
           _safeNotify();
-          _markLoaded(BackupCollection.hydration);
+          _markLoaded(BackupCollection.hydration, complete: !(snap.docs.isEmpty && snap.metadata.isFromCache));
         },
         onError: (Object err) {
           FirestoreErrorInfo.logAndFormat(
@@ -473,7 +479,7 @@ class NutritionStore extends ChangeNotifier {
             'hydrationLogs',
             currentUser: user,
           );
-          _markLoaded(BackupCollection.hydration);
+          _markLoaded(BackupCollection.hydration, complete: false);
         },
       ),
     );
@@ -492,7 +498,7 @@ class NutritionStore extends ChangeNotifier {
             ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
           _bodyMetrics = list;
           _safeNotify();
-          _markLoaded(BackupCollection.bodyMetrics);
+          _markLoaded(BackupCollection.bodyMetrics, complete: !(snap.docs.isEmpty && snap.metadata.isFromCache));
         },
         onError: (Object err) {
           FirestoreErrorInfo.logAndFormat(
@@ -501,7 +507,7 @@ class NutritionStore extends ChangeNotifier {
             'bodyMetrics',
             currentUser: user,
           );
-          _markLoaded(BackupCollection.bodyMetrics);
+          _markLoaded(BackupCollection.bodyMetrics, complete: false);
         },
       ),
     );
@@ -519,7 +525,7 @@ class NutritionStore extends ChangeNotifier {
               .toList();
           _savedFoods = list;
           _safeNotify();
-          _markLoaded(BackupCollection.savedFoods);
+          _markLoaded(BackupCollection.savedFoods, complete: !(snap.docs.isEmpty && snap.metadata.isFromCache));
         },
         onError: (Object err) {
           FirestoreErrorInfo.logAndFormat(
@@ -528,7 +534,7 @@ class NutritionStore extends ChangeNotifier {
             'customFoods',
             currentUser: user,
           );
-          _markLoaded(BackupCollection.savedFoods);
+          _markLoaded(BackupCollection.savedFoods, complete: false);
         },
       ),
     );
@@ -567,11 +573,17 @@ class NutritionStore extends ChangeNotifier {
     _firestoreSubs.clear();
     _firstSyncTimer?.cancel();
     _collectionsLoaded.clear();
+    _collectionsComplete.clear();
     _firstSyncSettled = false;
   }
 
   /// A collection's first answer (records or an error) has arrived.
-  void _markLoaded(String collection) {
+  /// It is [complete] unless it was an error, or an empty answer from this
+  /// device's cache, which cannot tell "none" from "not known yet".
+  void _markLoaded(String collection, {required bool complete}) {
+    final hadAll = hasAllAccountRecords;
+    if (complete) _collectionsComplete.add(collection);
+    if (!hadAll && hasAllAccountRecords) backup.recordsLoaded();
     _collectionsLoaded.add(collection);
     if (_collectionsLoaded.containsAll(_syncedCollections)) _settleFirstSync();
   }

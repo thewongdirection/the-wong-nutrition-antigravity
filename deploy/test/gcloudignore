@@ -1,0 +1,15 @@
+# Used in place of the root .gcloudignore when Cloud Build compiles the web app
+# from source (docs/TEST_GUIDE.md). The root one leaves out lib/, which this needs.
+.git/
+.gitignore
+.env*
+.dart_tool/
+android/
+ios/
+build/
+docs/
+test/
+tool/
+node_modules/
+*.apk
+*.aab

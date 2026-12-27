@@ -356,4 +356,46 @@ void main() {
       expect(rig.drive.tokens.toSet(), {'token-1'});
     });
   });
+
+  group('before the records have loaded', () {
+    test('a full backup in Drive is not replaced with less', () async {
+      final rig = _Rig();
+      await rig.service.setEnabled(true);
+      expect(await rig.service.backUpNow(), isTrue);
+      rig.drive.calls.clear();
+
+      rig.source
+        ..meals.clear()
+        ..hasAllRecords = false;
+      expect(await rig.service.backUpNow(), isFalse);
+      expect(rig.phase, BackupPhase.waitingForRecords);
+      expect(rig.drive.calls, isEmpty);
+      expect(rig.latest().meals, hasLength(1));
+    });
+
+    testWidgets('the waiting backup runs once they arrive', (tester) async {
+      final rig = _Rig();
+      rig.source.hasAllRecords = false;
+      await rig.service.setEnabled(true);
+      await tester.pump(const Duration(seconds: 21));
+      expect(rig.drive.files, isEmpty);
+
+      rig.source.hasAllRecords = true;
+      rig.service.recordsLoaded();
+      await tester.pump(const Duration(seconds: 21));
+      await tester.pump();
+      expect(rig.latest().meals, hasLength(1));
+      expect(rig.phase, BackupPhase.idle);
+    });
+
+    testWidgets('their arrival alone does not start a backup', (tester) async {
+      final rig = _Rig();
+      await rig.service.setEnabled(true);
+      await rig.service.backUpNow();
+      rig.drive.calls.clear();
+      rig.service.recordsLoaded();
+      await tester.pump(const Duration(minutes: 1));
+      expect(rig.drive.calls, isEmpty);
+    });
+  });
 }

@@ -16,6 +16,9 @@ class StoreBackupSource implements BackupDataSource {
   AccountRecords get records => _store.backupRecords;
 
   @override
+  bool get hasAllRecords => _store.hasAllAccountRecords;
+
+  @override
   Future<void> restoreProfile(UserProfile profile) => _store.restoreProfile(profile);
 
   @override

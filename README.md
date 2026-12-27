@@ -99,7 +99,7 @@ flutter build ios --release --no-codesign
 
 ## Testing & Analysis
 
-All **47 automated tests** (38 Flutter + 9 Node.js) pass with `0` analyzer issues (see [docs/TEST_REPORT.md](docs/TEST_REPORT.md)).
+CI runs the full Flutter and Node.js suites and the analyzer on every pull request and push to `main`. [docs/TEST_PLAN.md](docs/TEST_PLAN.md) lists what is covered; [docs/TEST_REPORT.md](docs/TEST_REPORT.md) is the v1 report.
 
 Run static analysis and all Flutter unit/widget/adaptive/vision tests:
 

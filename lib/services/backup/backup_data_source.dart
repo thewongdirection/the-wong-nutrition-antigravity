@@ -31,6 +31,11 @@ abstract class BackupDataSource {
 
   AccountRecords get records;
 
+  /// Whether [records] is everything the account holds. False while the
+  /// first cloud sync is under way, or when part of it failed: a backup made
+  /// then would replace a full one with less.
+  bool get hasAllRecords;
+
   Future<void> restoreProfile(UserProfile profile);
   Future<void> restoreMeal(MealEntry meal);
   Future<void> restoreHydration(HydrationRecord day);

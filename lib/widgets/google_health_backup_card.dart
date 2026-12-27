@@ -245,6 +245,7 @@ class _StatusIcon extends StatelessWidget {
       );
     }
     final icon = switch (phase) {
+      BackupPhase.waitingForRecords => Icons.cloud_download_outlined,
       BackupPhase.backingUp => Icons.cloud_sync_outlined,
       BackupPhase.idle => Icons.cloud_done_outlined,
       BackupPhase.failed ||

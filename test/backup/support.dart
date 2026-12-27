@@ -242,6 +242,9 @@ class FakeSource implements BackupDataSource {
   @override
   String? ownerId;
 
+  @override
+  bool hasAllRecords = true;
+
   UserProfile? profile;
   final List<MealEntry> meals;
   final List<HydrationRecord> hydration;
