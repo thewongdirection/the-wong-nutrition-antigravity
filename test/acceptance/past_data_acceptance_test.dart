@@ -291,11 +291,26 @@ void main() {
     // BUG: lib/services/backup/account_reset_service.dart:167 (startFresh)
     // and lib/widgets/past_data_sheet.dart:189 (_startFresh). Expected: a
     // confirmation shown for one account can only ever delete that
-    // account. Actual: startFresh() takes no account and deletes whichever
-    // account is signed in when "Delete and start fresh" is pressed, so a
-    // switch while the confirmation is open deletes the new account's
-    // records. (The test of it is added with the fix: there was no way to
-    // say which account a run is for.)
+    // account. Actual: startFresh() took no account and deleted whichever
+    // account was signed in when "Delete and start fresh" was pressed, so
+    // a switch while the confirmation was open deleted the new account's
+    // records. (Added with the fix: before it there was no way to say
+    // which account a run is for.)
+    test('a deletion confirmed for one account never runs on another', () async {
+      final device = _scenario();
+      final confirmedFor = (await device.rig.pastData.look())!.ownerId;
+      device.rig.signInAs(otherOwner, token: fakeTokenB);
+      final before = device.state();
+      final outcome = await device.rig.reset.startFresh(forOwner: confirmedFor);
+      expect(outcome.end, ResetEnd.cancelled);
+      expect(outcome.deleted, 0);
+      device.expectUntouchedSince(before, reason: 'confirmed for another account');
+      expect(await device.rig.settings.pastDataChoice(otherOwner), '');
+
+      // For the account it was confirmed for, it runs.
+      device.rig.signInAs(confirmedFor, token: fakeToken);
+      expect((await device.rig.reset.startFresh(forOwner: confirmedFor)).end, ResetEnd.completed);
+    });
   });
 
   group('one account never sees or touches another\'s data', () {
@@ -375,6 +390,8 @@ void main() {
         ..put(_oldDated, others);
       final outcome = await device.rig.reset.startFresh();
       expect(outcome.end, ResetEnd.completed);
+      expect(outcome.backup, BackupAfterReset.otherAccount);
+      expect(describeResetOutcome(outcome), contains('made from another account'));
       expect(device.account.meals, isEmpty);
       expect(device.drive.contentOf(_latest), others);
       expect(device.drive.contentOf(_oldDated), others);
@@ -404,6 +421,24 @@ void main() {
       for (final name in theirs) {
         expect(device.drive.contentOf(name), others, reason: name);
       }
+      expect(device.safetyCopies, hasLength(4 + AccountResetService.safetyCopiesKept));
+    });
+
+    test('a safety copy that cannot be read, or names no account, is never removed', () async {
+      final device = HookedRig();
+      final unknown = {
+        beforeResetName(0): '{}',
+        beforeResetName(1): 'damaged',
+        beforeResetName(2): BackupCodec.encode(sampleSnapshot(hydration: [sampleWater('2026-01-01', 250)])),
+        beforeResetName(3): '',
+      };
+      unknown.forEach(device.drive.put);
+      for (var run = 0; run < 5; run++) {
+        device.rig.clock.now = device.rig.clock.now.add(const Duration(hours: 1));
+        device.account.meals.add(sampleMeal('again$run'));
+        expect((await device.rig.reset.startFresh()).end, ResetEnd.completed, reason: 'run $run');
+      }
+      unknown.forEach((name, content) => expect(device.drive.contentOf(name), content));
       expect(device.safetyCopies, hasLength(4 + AccountResetService.safetyCopiesKept));
     });
 
@@ -541,6 +576,14 @@ void main() {
       expect(device.account.writes, isEmpty);
       expect(outcome?.end, isNot(RestoreEnd.completed));
       expect(await device.rig.settings.pastDataChoice(sampleOwner), '');
+      if (outcome != null) {
+        expect(AccountNotice.restoreOutcome(outcome), contains('have not finished loading'));
+      }
+      // Once they have all arrived, the same summary restores.
+      device.account.hasAllRecords = true;
+      final later = await device.rig.pastData.restorePastData(summary!);
+      expect(later.end, RestoreEnd.completed);
+      expect(later.written, 4);
     });
   });
 
@@ -737,6 +780,18 @@ void main() {
         expect(fileHoldsAll(device.drive.contentOf(copy)!, _everything()), isTrue);
       }
       expect(_recordsIn(device.decoded(_latest)!), 0);
+    });
+
+    test('an account with only goals of its own still gets its safety copy', () async {
+      final device = HookedRig(
+        account: HookedAccount(profile: profileOf(sampleOwner).copyWith(dailyCalorieGoal: 1800)),
+      );
+      final outcome = await device.rig.reset.startFresh();
+      expect(outcome.end, ResetEnd.completed);
+      expect(outcome.safetyCopy, SafetyCopyState.saved);
+      expect(device.decoded(outcome.safetyCopyName!)!.profile!.dailyCalorieGoal, 1800);
+      expect(device.account.profile!.dailyCalorieGoal, UserProfile.defaults().dailyCalorieGoal);
+      expect(device.account.profile!.isDefault, isTrue);
     });
 
     test('of many runs with records, the newest three safety copies are kept', () async {
@@ -1649,6 +1704,27 @@ void main() {
         expect(app.takeAllExceptions(tester), isEmpty);
       });
     }
+
+    testWidgets('a confirmation shown for another account deletes nothing', (tester) async {
+      final device = await phone();
+      const summary = PastDataSummary(
+        ownerId: 'someone-else',
+        account: PastDataCounts(meals: 2, firstDay: '2026-12-20', lastDay: '2026-12-20'),
+        drive: DrivePastData(DriveCheck.none),
+      );
+      await open(tester, device.store, summary: summary);
+      await tap(tester, 'Start fresh');
+      await tap(tester, 'I understand this cannot be undone');
+      await tap(tester, 'Delete and start fresh');
+      await tester.pumpAndSettle();
+      expect(find.text('Stopped'), findsOneWidget);
+      expect(device.store.allMeals, hasLength(2));
+      expect(device.store.savedFoods, hasLength(1));
+      expect(
+        device.drive.calls.where((c) => c.startsWith('upload') || c.startsWith('delete')),
+        isEmpty,
+      );
+    });
 
     testWidgets('a run that stops part-way says so and offers to try again', (tester) async {
       final device = await phone();
