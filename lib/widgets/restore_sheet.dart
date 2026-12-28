@@ -1,8 +1,6 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/backup/account_notice.dart';
-import '../services/backup/backup_snapshot.dart';
 import '../services/backup/backup_status.dart';
 import '../services/backup/restore_planner.dart';
 import '../services/backup/restore_service.dart';
@@ -102,35 +100,13 @@ class _RestoreSheetState extends State<RestoreSheet> {
 
   void _close() => Navigator.of(context).pop();
 
-  static String _backupTime(String createdAtUtc) {
-    final time = BackupTime.parse(createdAtUtc)?.toLocal();
-    if (time == null) return '';
-    return '${DateFormat('d MMM y').format(time)} at ${DateFormat.Hm().format(time)}';
-  }
-
-  static List<String> _found(RestorePlan plan) => [
-        if (plan.meals.isNotEmpty) AccountNotice.count(plan.meals.length, 'meal'),
-        if (plan.hydration.isNotEmpty)
-          AccountNotice.count(plan.hydration.length, 'day of water', 'days of water'),
-        if (plan.bodyMetrics.isNotEmpty)
-          AccountNotice.count(plan.bodyMetrics.length, 'body measurement'),
-        if (plan.savedFoods.isNotEmpty)
-          AccountNotice.count(plan.savedFoods.length, 'saved food'),
-        if (plan.profile != null) 'Profile and goals',
-      ];
-
-  static String _outcomeText(RestoreOutcome outcome) {
-    final records = AccountNotice.count(outcome.written, 'record');
-    return switch (outcome.end) {
-      RestoreEnd.completed => 'Restored $records.',
-      RestoreEnd.failed =>
-        'The restore stopped after ${outcome.written} of ${outcome.total} records. '
-            'Run it again to continue; nothing will be added twice.',
-      RestoreEnd.cancelled =>
-        'The restore stopped because the account signed out. '
-            '${outcome.written} of ${outcome.total} records were written.',
-    };
-  }
+  static List<String> _found(RestorePlan plan) => AccountNotice.kinds(
+        meals: plan.meals.length,
+        waterDays: plan.hydration.length,
+        bodyMetrics: plan.bodyMetrics.length,
+        savedFoods: plan.savedFoods.length,
+        profile: plan.profile != null,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +124,7 @@ class _RestoreSheetState extends State<RestoreSheet> {
     if (outcome != null) {
       content.add(Semantics(
         liveRegion: true,
-        child: Text(_outcomeText(outcome), style: body),
+        child: Text(AccountNotice.restoreOutcome(outcome), style: body),
       ));
       actions.add(FilledButton(onPressed: _close, child: const Text('Done')));
     } else if (_restoring) {
@@ -198,7 +174,7 @@ class _RestoreSheetState extends State<RestoreSheet> {
               Text('An earlier copy from $copyDay can be restored instead.', style: body),
               const SizedBox(height: 8),
             ],
-            Text('Backup made ${_backupTime(plan.backupCreatedAtUtc)}', style: muted),
+            Text('Backup made ${AccountNotice.backupTime(plan.backupCreatedAtUtc)}', style: muted),
             const SizedBox(height: 10),
             Text('It has records your account does not:', style: body),
             const SizedBox(height: 6),

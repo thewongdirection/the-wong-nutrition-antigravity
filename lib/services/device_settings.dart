@@ -15,9 +15,9 @@ typedef DeviceTombstones = ({
 
 /// The app's device-local settings, read and written through a
 /// [LocalSettingsStore]. The two switches and the water versions belong to
-/// the device. The restore answer, the deletions, the changes waiting for
-/// Health Connect and the burned calories are kept for each account that
-/// used the device, side by side.
+/// the device. The restore answer, the past-data choice, the deletions, the
+/// changes waiting for Health Connect and the burned calories are kept for
+/// each account that used the device, side by side.
 class DeviceSettings {
   DeviceSettings(this._store);
 
@@ -28,6 +28,8 @@ class DeviceSettings {
   static const String burnedKey = 'burned_by_day';
   static const String healthQueueKey = 'health_write_queue';
   static const String waterVersionsKey = 'health_water_versions';
+  static const String pastDataChoiceKey = 'past_data_choice';
+  static const String resetSafetyCopyKey = 'reset_safety_copy';
 
   /// How many changes may wait for Health Connect, per account.
   static const int maxHealthQueue = 500;
@@ -59,6 +61,26 @@ class DeviceSettings {
 
   Future<void> setDismissedRestoreChecksum(String ownerId, String checksum) =>
       _writeForAccount(dismissedRestoreKey, ownerId, checksum);
+
+  /// What [ownerId] chose on this device when asked about past data in the
+  /// Google account, or '' when no choice has been made here.
+  Future<String> pastDataChoice(String ownerId) async {
+    final saved = PerAccount.read(await _store.read(pastDataChoiceKey), ownerId);
+    return saved is String ? saved : '';
+  }
+
+  Future<void> setPastDataChoice(String ownerId, String choice) =>
+      _writeForAccount(pastDataChoiceKey, ownerId, choice);
+
+  /// The file name of the safety copy saved by a "Start fresh" of
+  /// [ownerId]'s that has not finished, or '' when there is none.
+  Future<String> resetSafetyCopy(String ownerId) async {
+    final saved = PerAccount.read(await _store.read(resetSafetyCopyKey), ownerId);
+    return saved is String ? saved : '';
+  }
+
+  Future<void> setResetSafetyCopy(String ownerId, String fileName) =>
+      _writeForAccount(resetSafetyCopyKey, ownerId, fileName);
 
   /// Deletions made by [ownerId] on this device that no backup holds yet,
   /// oldest first.

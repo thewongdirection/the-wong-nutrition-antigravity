@@ -54,16 +54,28 @@ class TombstoneLog {
         return BackupSnapshot.mergeTombstones(_backedUp, _pending);
       });
 
-  Future<void> add(String ownerId, String collection, String id) => _inTurn(() async {
+  Future<void> add(String ownerId, String collection, String id) =>
+      addAll(ownerId, [(collection: collection, id: id)]);
+
+  /// Records several deletions at once, with one write to the device.
+  Future<void> addAll(
+    String ownerId,
+    List<({String collection, String id})> records,
+  ) =>
+      _inTurn(() async {
         await _load(ownerId);
-        final tombstone = BackupTombstone(
-          collection: collection,
-          id: id,
-          deletedAtUtc: _clock().toUtc().toIso8601String(),
-        );
+        final deletedAt = _clock().toUtc().toIso8601String();
+        final added = {
+          for (final record in records)
+            BackupTombstone.keyFor(record.collection, record.id): BackupTombstone(
+              collection: record.collection,
+              id: record.id,
+              deletedAtUtc: deletedAt,
+            ),
+        };
         _pending = [
-          ..._pending.where((t) => t.key != tombstone.key),
-          tombstone,
+          ..._pending.where((t) => !added.containsKey(t.key)),
+          ...added.values,
         ];
         await _save(ownerId);
       });

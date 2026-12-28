@@ -86,7 +86,7 @@ class HttpDriveBackupClient implements DriveBackupClient {
     if (files == null) return const DriveResult.failed(DriveFailure.invalidResponse);
     return DriveResult.ok([
       for (final file in files)
-        if (file.isLatest || file.dateKey != null) file,
+        if (file.isLatest || file.dateKey != null || file.isBeforeReset) file,
     ]);
   }
 
