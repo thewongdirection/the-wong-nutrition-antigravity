@@ -56,6 +56,7 @@ class BackupService {
 
   bool _enabled = false;
   bool _running = false;
+  Completer<void>? _runEnded;
   bool _changedWhileRunning = false;
 
   /// A backup was asked for before the account's records had all arrived.
@@ -149,11 +150,16 @@ class BackupService {
     return result;
   }
 
-  /// Backs up now. Returns whether a backup was written.
-  Future<bool> backUpNow() async {
+  /// Completes once no backup run is under way.
+  Future<void> get idle => _runEnded?.future ?? Future<void>.value();
+
+  /// Backs up now. Returns whether a backup was written. With [evenIfOff]
+  /// it also runs while the switch is off: "Start fresh" uses that to
+  /// replace a backup that still holds the records it removed.
+  Future<bool> backUpNow({bool evenIfOff = false}) async {
     _timer?.cancel();
     final ownerId = source.ownerId;
-    if (_disposed || _running || !_enabled || ownerId == null) return false;
+    if (_disposed || _running || !(_enabled || evenIfOff) || ownerId == null) return false;
     if (session.auth.accessToken == null) {
       refreshStatus();
       return false;
@@ -165,6 +171,7 @@ class BackupService {
     }
     final generation = session.generation;
     _running = true;
+    final ended = _runEnded = Completer<void>();
     _changedWhileRunning = false;
     refreshStatus();
     _RunEnd end;
@@ -174,6 +181,8 @@ class BackupService {
       end = const _RunEnd(DriveFailure.invalidResponse);
     }
     _running = false;
+    _runEnded = null;
+    ended.complete();
     if (_disposed) return false;
     if (!session.isCurrent(generation)) {
       // Signed out or switched account part-way: nothing more is written

@@ -78,6 +78,9 @@ enum RestoreEnd {
 
   /// The account signed out or changed part-way.
   cancelled,
+
+  /// The account's records have not all arrived yet. Nothing was written.
+  notLoaded,
 }
 
 class RestoreOutcome {
@@ -246,7 +249,9 @@ class RestoreService {
   /// record keeps its own id, so running a restore again after it was
   /// interrupted continues where it stopped and never duplicates anything.
   /// It stops at once, writing nothing more, if the account signs out, and
-  /// an offer found for one account is never written into another.
+  /// an offer found for one account is never written into another. While
+  /// the account's records have not all arrived it writes nothing: a
+  /// record that only looks missing would be overwritten by an older copy.
   Future<RestoreOutcome> restore(
     RestoreOffer offer, {
     void Function(int written, int total)? onProgress,
@@ -255,6 +260,9 @@ class RestoreService {
     final ownerId = source.ownerId;
     if (backup == null || ownerId == null || offer.ownerId != ownerId) {
       return const RestoreOutcome(RestoreEnd.cancelled, written: 0, total: 0);
+    }
+    if (!source.hasAllRecords) {
+      return const RestoreOutcome(RestoreEnd.notLoaded, written: 0, total: 0);
     }
     final generation = session.generation;
     final plan = await _plan(

@@ -1,9 +1,11 @@
 import 'package:intl/intl.dart';
 
 import 'backup_data_source.dart';
+import 'backup_snapshot.dart';
+import 'restore_service.dart';
 
 /// Plain-language wording for records and dates, shared by the sign-in
-/// notice and the restore sheet.
+/// notice, the restore sheet and the past-data sheet.
 class AccountNotice {
   AccountNotice._();
 
@@ -28,6 +30,47 @@ class AccountNotice {
 
   static String count(int n, String singular, [String? plural]) =>
       '$n ${n == 1 ? singular : (plural ?? '${singular}s')}';
+
+  /// A backup's time in local time, "24 Dec 2026 at 14:05". Empty for a
+  /// time that cannot be read.
+  static String backupTime(String createdAtUtc) {
+    final time = BackupTime.parse(createdAtUtc)?.toLocal();
+    if (time == null) return '';
+    return '${DateFormat('d MMM y').format(time)} at ${DateFormat.Hm().format(time)}';
+  }
+
+  /// One line for each kind of record there is any of, such as "42 meals".
+  static List<String> kinds({
+    int meals = 0,
+    int waterDays = 0,
+    int bodyMetrics = 0,
+    int savedFoods = 0,
+    bool profile = false,
+  }) =>
+      [
+        if (meals > 0) count(meals, 'meal'),
+        if (waterDays > 0) count(waterDays, 'day of water', 'days of water'),
+        if (bodyMetrics > 0) count(bodyMetrics, 'body measurement'),
+        if (savedFoods > 0) count(savedFoods, 'saved food'),
+        if (profile) 'Profile and goals',
+      ];
+
+  /// How a restore ended, in a sentence or two.
+  static String restoreOutcome(RestoreOutcome outcome) {
+    final records = count(outcome.written, 'record');
+    return switch (outcome.end) {
+      RestoreEnd.completed => 'Restored $records.',
+      RestoreEnd.failed =>
+        'The restore stopped after ${outcome.written} of ${outcome.total} records. '
+            'Run it again to continue; nothing will be added twice.',
+      RestoreEnd.cancelled =>
+        'The restore stopped because the account signed out. '
+            '${outcome.written} of ${outcome.total} records were written.',
+      RestoreEnd.notLoaded =>
+        'Your records have not finished loading, so nothing was restored. '
+            'Try again in a moment.',
+    };
+  }
 
   /// The one-time line shown after a sign-in when the account already holds
   /// records, for example "Loaded 42 meals from 3 Nov to 24 Dec from your

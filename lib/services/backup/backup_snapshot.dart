@@ -99,6 +99,11 @@ class BackupTombstone {
 
   static String keyFor(String collection, String id) => '$collection/$id';
 
+  /// The key under which the deletion of [ownerId]'s water total of
+  /// [dateKey] is recorded.
+  static String hydrationKeyFor(String ownerId, String dateKey) =>
+      keyFor(BackupCollection.hydration, '${ownerId}_$dateKey');
+
   Map<String, dynamic> toMap() => {
         'collection': collection,
         'id': id,

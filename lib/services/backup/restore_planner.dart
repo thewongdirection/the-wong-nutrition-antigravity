@@ -55,7 +55,9 @@ class RestorePlan {
 ///    ([BackupTime.isLater]); on equal or unreadable times the account's
 ///    copy stays;
 ///  * anything in the backup's `deleted` list, or known to be deleted from
-///    another backup or on this device, is never restored;
+///    another backup or on this device, is never restored; a day's water
+///    recorded as deleted is not restored while the account has no water
+///    for that day;
 ///  * a record whose id does not belong to this account is never restored.
 ///
 /// A meal's time is the moment it was logged and cannot change (the
@@ -77,6 +79,17 @@ class RestorePlanner {
     return ids.isEmpty || ids.any((id) => _isOwnedBy(id, ownerId));
   }
 
+  /// Whether [backup] is known to have been made from the account
+  /// [ownerId]: its profile names that account or, when it names none, one
+  /// of its meals, body metrics or saved foods is that account's. Stricter
+  /// than [belongsTo], which lets a backup that names nobody through.
+  static bool isMadeFrom(BackupSnapshot backup, String ownerId) {
+    final profileOwner = backup.profile?.ownerId ?? '';
+    if (profileOwner.isNotEmpty) return profileOwner == ownerId;
+    return _recordIds(backup.meals, backup.bodyMetrics, backup.savedFoods)
+        .any((id) => _isOwnedBy(id, ownerId));
+  }
+
   /// Whether [account] already holds a meal, body metric or saved food
   /// that is in [backup]: the account is the one the backup was made from,
   /// still in use, not a new or emptied one.
@@ -84,6 +97,42 @@ class RestorePlanner {
     final inBackup = _recordIds(backup.meals, backup.bodyMetrics, backup.savedFoods);
     return _recordIds(account.meals, account.bodyMetrics, account.savedFoods)
         .any(inBackup.contains);
+  }
+
+  /// The records [backup] holds for the account [ownerId] that a restore
+  /// could ever bring in: none when the backup is another account's, and
+  /// otherwise its own records less those in the backup's `deleted` list
+  /// or in [deletedOnDevice], and less days with no water.
+  static AccountRecords held({
+    required BackupSnapshot backup,
+    required String ownerId,
+    Set<String> deletedOnDevice = const {},
+  }) {
+    if (!belongsTo(backup, ownerId)) return const AccountRecords();
+    final deleted = {...backup.deletedKeys, ...deletedOnDevice};
+    bool kept(String collection, String id) =>
+        _isOwnedBy(id, ownerId) && !deleted.contains(BackupTombstone.keyFor(collection, id));
+    return AccountRecords(
+      profile: backup.profile,
+      meals: [
+        for (final meal in backup.meals)
+          if (kept(BackupCollection.meals, meal.id)) meal,
+      ],
+      hydration: [
+        for (final day in backup.hydration)
+          if (day.waterMl > 0 &&
+              !deleted.contains(BackupTombstone.hydrationKeyFor(ownerId, day.dateKey)))
+            day,
+      ],
+      bodyMetrics: [
+        for (final metric in backup.bodyMetrics)
+          if (kept(BackupCollection.bodyMetrics, metric.id)) metric,
+      ],
+      savedFoods: [
+        for (final food in backup.savedFoods)
+          if (kept(BackupCollection.savedFoods, food.id)) food,
+      ],
+    );
   }
 
   /// The plan for restoring [backup] into [account].
@@ -128,7 +177,11 @@ class RestorePlanner {
 
     bool restoreWater(HydrationRecord day) {
       final current = waterByDate[day.dateKey];
-      if (current == null) return !absentMeansDeleted && day.waterMl > 0;
+      if (current == null) {
+        return !absentMeansDeleted &&
+            day.waterMl > 0 &&
+            !deleted.contains(BackupTombstone.hydrationKeyFor(ownerId, day.dateKey));
+      }
       return day.waterMl != current.waterMl && newer(day.updatedAt, current.updatedAt);
     }
 

@@ -16,7 +16,7 @@ Each feature has regression tests under `test/regression/`; see `docs/TEST_PLAN.
 | Writing while signed out asks for sign-in first | Same |
 | Sync pill, blocked-popup notice, account card, sync status bar | Restyled |
 | Save all records to the signed-in account's Google Drive | Added: Profile switch (off by default), backs up after changes and on "Back up now"; needs "Reconnect Google Drive" after an app restart (see `docs/GOOGLE_SETUP.md`) |
-| On sign-in, find existing records and offer to restore them | Added: a one-time notice of what the account holds, a restore sheet when the Drive backup has more, and "Restore from Google Drive" in Profile |
+| On sign-in, find existing records and offer to restore them | Added: after a sign-in the app looks in the account and in its Drive backup; if either holds past data, one "Past data found" sheet offers **Restore past data**, **Start fresh** (delete everything, after a safety copy and a second confirmation) or **Not now**. Once a choice is made on a device, later sign-ins show the one-line notice and the restore sheet when the Drive backup has more. "Restore from Google Drive" and "Past data in your Google account" in Profile open them on demand |
 
 ## Navigation
 
