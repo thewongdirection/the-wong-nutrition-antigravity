@@ -66,6 +66,9 @@ class AccountNotice {
       RestoreEnd.cancelled =>
         'The restore stopped because the account signed out. '
             '${outcome.written} of ${outcome.total} records were written.',
+      RestoreEnd.notLoaded =>
+        'Your records have not finished loading, so nothing was restored. '
+            'Try again in a moment.',
     };
   }
 

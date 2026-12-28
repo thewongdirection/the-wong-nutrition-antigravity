@@ -107,6 +107,8 @@ class PastDataService {
   /// from the Drive backup every record [summary] found that the account
   /// lacks or that is newer in the backup. With nothing to bring in it
   /// only confirms; either way the choice is remembered once it is done.
+  /// Nothing is written or remembered while the account's records have
+  /// not all arrived.
   Future<RestoreOutcome> restorePastData(
     PastDataSummary summary, {
     void Function(int written, int total)? onProgress,
@@ -114,6 +116,9 @@ class PastDataService {
     final offer = summary.drive.offer;
     if (summary.ownerId != source.ownerId) {
       return const RestoreOutcome(RestoreEnd.cancelled, written: 0, total: 0);
+    }
+    if (!source.hasAllRecords) {
+      return const RestoreOutcome(RestoreEnd.notLoaded, written: 0, total: 0);
     }
     final outcome = offer == null || summary.drive.toBringIn == 0
         ? const RestoreOutcome(RestoreEnd.completed, written: 0, total: 0)
