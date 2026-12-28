@@ -79,6 +79,17 @@ class RestorePlanner {
     return ids.isEmpty || ids.any((id) => _isOwnedBy(id, ownerId));
   }
 
+  /// Whether [backup] is known to have been made from the account
+  /// [ownerId]: its profile names that account or, when it names none, one
+  /// of its meals, body metrics or saved foods is that account's. Stricter
+  /// than [belongsTo], which lets a backup that names nobody through.
+  static bool isMadeFrom(BackupSnapshot backup, String ownerId) {
+    final profileOwner = backup.profile?.ownerId ?? '';
+    if (profileOwner.isNotEmpty) return profileOwner == ownerId;
+    return _recordIds(backup.meals, backup.bodyMetrics, backup.savedFoods)
+        .any((id) => _isOwnedBy(id, ownerId));
+  }
+
   /// Whether [account] already holds a meal, body metric or saved food
   /// that is in [backup]: the account is the one the backup was made from,
   /// still in use, not a new or emptied one.

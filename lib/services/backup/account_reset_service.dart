@@ -61,6 +61,9 @@ enum BackupAfterReset {
   /// Backup is off and Drive holds no backup: there was nothing to replace.
   notNeeded,
 
+  /// The backup in Drive was made from another account. It was left alone.
+  otherAccount,
+
   /// Drive is not connected, so a backup there may still hold old records.
   notReplaced,
 }
@@ -128,7 +131,9 @@ class ResetOutcome {
 /// Only records the account holds now are removed, so running it again
 /// after it was interrupted continues where it stopped. After every wait
 /// it stops, writing nothing more, if the account is no longer the one it
-/// started for. It never prompts for sign-in and never throws.
+/// started for. A Drive file made from another account, a backup or a
+/// safety copy, is never changed or removed. It never prompts for sign-in
+/// and never throws.
 class AccountResetService {
   AccountResetService({
     required this.session,
@@ -164,12 +169,17 @@ class AccountResetService {
   final DateTime Function() _clock;
   final Future<void> Function(Duration) _wait;
 
+  /// With [forOwner], the account the person confirmed the deletion for,
+  /// nothing is done when another account is the one signed in.
   Future<ResetOutcome> startFresh({
+    String? forOwner,
     bool withoutSafetyCopy = false,
     void Function(ResetProgress progress)? onProgress,
   }) async {
     final ownerId = source.ownerId;
-    if (ownerId == null) return const ResetOutcome(ResetEnd.cancelled);
+    if (ownerId == null || (forOwner != null && forOwner != ownerId)) {
+      return const ResetOutcome(ResetEnd.cancelled);
+    }
     if (!source.hasAllRecords) return const ResetOutcome(ResetEnd.notLoaded);
     final generation = session.generation;
     bool stale() => !session.isCurrent(generation) || source.ownerId != ownerId;
@@ -277,7 +287,7 @@ class AccountResetService {
     if (stale()) return end(ResetEnd.cancelled);
 
     onProgress?.call(ResetProgress(ResetStep.backup, done: deleted, total: total));
-    final backupAfter = await _replaceBackup(stale);
+    final backupAfter = await _replaceBackup(ownerId, stale);
     if (stale()) return end(ResetEnd.cancelled);
     if (backupAfter == null) return end(ResetEnd.failed, failedStep: ResetStep.backup);
 
@@ -286,9 +296,11 @@ class AccountResetService {
     return end(ResetEnd.completed, backupAfter: backupAfter);
   }
 
-  /// Saves the safety copy and removes the copies beyond the newest
-  /// [safetyCopiesKept]. The copy of a run that has not finished is kept
-  /// whatever its age.
+  /// Saves the safety copy and removes this account's copies beyond the
+  /// newest [safetyCopiesKept]. The copy of a run that has not finished is
+  /// kept whatever its age. An account with no records and no goals of
+  /// its own has nothing to copy, so running again on an emptied account
+  /// never pushes out the copy that holds its records.
   Future<_SafetyCopy> _saveSafetyCopy(String ownerId, bool Function() stale) async {
     const stopped = _SafetyCopy(SafetyCopyState.none);
     if (session.auth.accessToken == null) {
@@ -309,7 +321,7 @@ class AccountResetService {
         break;
     }
     final everything = _withBackup(source.records, offer.plan);
-    if (everything.profile == null &&
+    if ((everything.profile?.isDefault ?? true) &&
         everything.meals.isEmpty &&
         everything.hydration.isEmpty &&
         everything.bodyMetrics.isEmpty &&
@@ -348,11 +360,24 @@ class AccountResetService {
       for (final file in listed.value ?? const <DriveBackupFile>[])
         if (file.isBeforeReset && file.name != unfinished) file,
     ]..sort((a, b) => b.name.compareTo(a.name));
-    for (final file in copies.skip(safetyCopiesKept)) {
+    var own = 0;
+    for (final file in copies) {
+      final isOwn = file.id == uploaded.value!.id || await _isOwnCopy(file, ownerId);
+      if (stale()) return stopped;
+      if (!isOwn || ++own <= safetyCopiesKept) continue;
       await session.run((t) => session.client.delete(t, file.id));
       if (stale()) return stopped;
     }
     return _SafetyCopy(SafetyCopyState.saved, name: name);
+  }
+
+  /// Whether the safety copy [file] can be read and was made from the
+  /// account [ownerId]. One that cannot be told is never removed.
+  Future<bool> _isOwnCopy(DriveBackupFile file, String ownerId) async {
+    final downloaded = await session.run((t) => session.client.download(t, file.id));
+    if (!downloaded.ok) return false;
+    final copy = BackupCodec.decodeBytes(downloaded.value!).snapshot;
+    return copy != null && RestorePlanner.isMadeFrom(copy, ownerId);
   }
 
   static _SafetyCopy _driveProblem(DriveFailure? failure) => failure == DriveFailure.unauthorized
@@ -382,17 +407,25 @@ class AccountResetService {
 
   /// Replaces the latest backup once the removed records have left the
   /// store. Null when it should have been replaced and could not be.
-  Future<BackupAfterReset?> _replaceBackup(bool Function() stale) async {
+  Future<BackupAfterReset?> _replaceBackup(String ownerId, bool Function() stale) async {
     if (!session.auth.isSupported) return BackupAfterReset.notNeeded;
     if (session.auth.accessToken == null) return BackupAfterReset.notReplaced;
-    if (!backup.enabled) {
-      final folder = await session.folder(create: false);
-      if (stale()) return null;
-      if (folder.failure == DriveFailure.notFound) return BackupAfterReset.notNeeded;
-      if (!folder.ok) return null;
-      final listed = await session.run((t) => session.client.listBackups(t, folder.value!));
-      if (stale() || !listed.ok) return null;
-      if (!listed.value!.any((file) => !file.isBeforeReset)) return BackupAfterReset.notNeeded;
+    final inDrive = await restore.findOffer();
+    if (stale()) return null;
+    switch (inDrive.kind) {
+      case RestoreOfferKind.needsReconnect:
+      case RestoreOfferKind.unavailable:
+      case RestoreOfferKind.failed:
+        return null;
+      case RestoreOfferKind.noBackup:
+        if (!backup.enabled) return BackupAfterReset.notNeeded;
+      case RestoreOfferKind.unreadable:
+        break;
+      case RestoreOfferKind.available:
+      case RestoreOfferKind.upToDate:
+        if (!RestorePlanner.belongsTo(inDrive.backup!, ownerId)) {
+          return BackupAfterReset.otherAccount;
+        }
     }
     for (var tries = 0; !_isEmpty(source.records); tries++) {
       if (tries == _settleTries) return null;

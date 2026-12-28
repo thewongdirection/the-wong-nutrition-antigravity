@@ -332,6 +332,16 @@ class UserProfile {
         'updatedAt': InputSanitizer.cleanText(updatedAt, maxLength: 64),
       };
 
+  /// Whether every goal and setting is as [UserProfile.defaults] gives it:
+  /// nothing in it was chosen by the person.
+  bool get isDefault {
+    const identity = {'ownerId', 'displayName', 'email', 'updatedAt'};
+    final defaults = UserProfile.defaults().toMap();
+    return toMap().entries.every(
+      (field) => identity.contains(field.key) || field.value == defaults[field.key],
+    );
+  }
+
   /// This profile with the documented bounds applied, exactly as a copy
   /// read back from the cloud would be.
   UserProfile sanitized() => UserProfile.fromMap(toMap());

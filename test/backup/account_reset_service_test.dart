@@ -176,8 +176,10 @@ void main() {
   group('safety copies in Drive', () {
     test('the newest three are kept; dated copies and the latest are left alone', () async {
       final rig = _rig();
+      // Earlier safety copies of this account: only those are ever removed.
+      final earlier = BackupCodec.encode(sampleSnapshot(meals: [sampleMeal('9')]));
       for (final stamp in ['20261201T000000Z', '20261202T000000Z', '20261203T000000Z']) {
-        rig.drive.put('nutrition-backup-before-reset-$stamp.json', '{}');
+        rig.drive.put('nutrition-backup-before-reset-$stamp.json', earlier);
       }
       rig.drive.put('nutrition-backup-2026-12-01.json', '{}');
       final outcome = await rig.reset.startFresh();
