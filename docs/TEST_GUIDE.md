@@ -1,11 +1,11 @@
 # Test guide: browser first, then Android
 
-This guide puts a throwaway test version of the app online and walks through three tests in order: Google sign-in, saving and restoring records, and photo to meal. Each step says what to do, what you should see, and what to send back if it differs.
+This guide puts a throwaway test version of the app online and walks through three tests in order: Google sign-in, saving and restoring records (including the choice between restoring past data and starting fresh), and photo to meal. Each step says what to do, what you should see, and what to send back if it differs.
 
 ## What the test version shares with your live app
 
 - **Same Firebase project and database.** The test version signs in against the same project and stores records in the same Firestore database as the live app. Records are kept per Google account.
-- **Use a second Google account for testing.** Sign in to the test version with a Google account that is not the one holding your real records. Nothing in the tests then reads or changes your real records, and the restore test runs against that account's own Drive.
+- **Use a second Google account for testing.** Sign in to the test version with a Google account that is not the one holding your real records. Nothing in the tests then reads or changes your real records, and the restore test runs against that account's own Drive. **Start fresh** deletes every record of the account that is signed in, in the live app too, because the database is shared: try it only while signed in with the second account.
 - **Its own server.** In a browser the app calls the server it was loaded from, so the test version talks to the test service and not to the live one.
 - **No Gemini key on the test service** unless you add one. Photo analysis then uses the Gemini key you save in the app's Profile, or the offline estimate.
 
@@ -56,7 +56,7 @@ Cost: one container build and a service that sleeps when unused. Both draw on yo
 
 1. Open the test address. **Expect:** the Today screen in the Sunset colours, following your device's light or dark setting.
 2. Tap the sync pill at the top of Today, or **Sign In** on Profile, and choose the second Google account. **Expect:** Google asks for permission that includes files the app creates in Drive. Allow it.
-3. **Expect:** the pill reads Synced, Profile shows the account's name, and a short line says what the account already holds (nothing, for a new account).
+3. **Expect:** the pill reads Synced and Profile shows the account's name. For a new account nothing else appears. If the account already holds records, or its Drive holds a backup with records, a sheet titled **Past data found** opens (test 2 uses it); tap **Not now** to close it.
 4. Reload the page. **Expect:** still signed in.
 5. On Profile tap **Sign Out**. **Expect:** Today is empty and the pill offers Sign In.
 
@@ -64,7 +64,7 @@ Cost: one container build and a service that sleeps when unused. Both draw on yo
 
 ## Test 2: Saving, history and restore
 
-Sign in again with the second account first.
+Sign in again with the second account first. If the **Past data found** sheet opens, tap **Not now**; steps 8 to 11 come back to it.
 
 1. **Save.** On Log, search "chicken rice" and add it to Lunch; add a second food to Dinner; on Today add water twice. **Expect:** both meals under their groups, the calorie ring and the Eaten figure rise, water shows 0.5 L.
 2. **History.** Reload the page, then open the app on your other device with the same account. **Expect:** the same meals and water on both. Use the arrows to move to yesterday and back; today's records are still there.
@@ -74,7 +74,13 @@ Sign in again with the second account first.
 6. **Run it twice.** Tap **Restore from Google Drive** again. **Expect:** nothing to restore, and no duplicate meal.
 7. **Reconnect.** Reload the page and open Profile. **Expect:** the status reads "Reconnect Google Drive to back up." Tap **Reconnect Google Drive**, pick the same account, then **Back up now** works again. This is normal after every reload, because the Drive permission is kept in memory only.
 
-**Send back if it differs:** the step number, the status line under the backup switch, and what the restore sheet listed.
+8. **Past data after sign-in.** With at least one meal in the account, tap **Sign Out**, then sign in again with the second account. **Expect:** a sheet titled **Past data found** with two headings, **In your account** (the meals, days of water and saved foods it holds, and the dates) and **In your Google Drive backup** (when the backup was made and what it holds), and the buttons **Restore past data**, **Not now** and, set apart below in red, **Start fresh**. Tap **Not now**. **Expect:** it closes and nothing changes. Sign out and in once more: the sheet opens again.
+9. **Restore past data.** As in step 5, delete one meal document of the second account in the Firebase console, then sign out and in. On the sheet, the Drive part says 1 record is missing from your account. Tap **Restore past data**. **Expect:** "Restored 1 record. Everything your account already had is kept." and the meal is back, once. Sign out and in again. **Expect:** no sheet this time, only the short line saying what was loaded.
+10. **Start fresh, on the second (test) account only.** Never try this on the account that holds your real records. On Profile, in **Google Health and backup**, tap **Past data in your Google account**, then **Start fresh**. **Expect:** a second step, **Delete everything and start fresh?**, listing what will be permanently removed from the account and from Google Drive, a note that a safety copy is saved first, and a greyed-out **Delete and start fresh** button. Tap **Go back**: nothing has changed. Open it again, tick **I understand this cannot be undone**, and tap **Delete and start fresh**. **Expect:** progress ("Saving a safety copy…", "Deleting 3 of 9", "Replacing the backup…"), then "Everything was deleted. You are starting fresh." naming the safety copy. Today is empty, Profile's goals are back to the defaults, and in the test account's Drive the folder **The Wong Nutrition** holds a new file `nutrition-backup-before-reset-…json` (your old records) while `nutrition-backup.json` now holds no meals.
+11. **Nothing comes back.** Tap **Restore from Google Drive**. **Expect:** "Your account already has everything in the backup." Sign out and in again. **Expect:** no sheet and no notice.
+12. **Without Drive (optional).** Add a meal, reload the page (Drive is then not connected), open **Past data in your Google account**, then **Start fresh**. **Expect:** it says Google Drive is not connected so no safety copy can be saved, and offers **Reconnect Google Drive** or a second tick, **Delete without a safety copy**. The delete button stays off until both boxes are ticked. Tap **Reconnect Google Drive** and the note about the safety copy returns.
+
+**Send back if it differs:** the step number, the status line under the backup switch, what the restore sheet or the Past data found sheet listed (both headings), and for step 10 the last progress line and the final message word for word.
 
 ## Test 3: Photo to meal
 

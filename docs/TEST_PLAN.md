@@ -247,6 +247,20 @@ Unit tests for the logic added by these fixes: `backup/per_account_settings_test
 | A to D. Nothing prints record contents, the email, the Gemini key or a token | `acceptance/no_logging_acceptance_test.dart` |
 | Shared fakes: a Drive with hooks after every call, device storage with hooks, a Health Connect writer and an active-energy reader that behave like Health Connect, a two-phone rig | `acceptance/support.dart` |
 
+### Past data found: restore or start fresh
+
+Added on `claude/past-data-choice`. Fakes only, sample data, cloud sync off.
+
+| Feature | Test file |
+| --- | --- |
+| The summary: counts per kind and date range for the account and for the backup; recorded deletions and another account's backup left out; every way the look at Drive can end; what counts as past data; a deleted day of water not restored; safety copy file names | `backup/past_data_check_test.dart` |
+| The check after sign-in: nothing shown for an empty account, asked when the account or the backup holds records, Drive marked not checked without a token, the look changing nothing, stopping on sign-out or a switch | `backup/past_data_service_test.dart` |
+| The choice kept per account on the device: "Not now" not remembered, no sheet after Restore or Start fresh, kept across a restart and apart for two accounts, the later restore check still working | `backup/past_data_service_test.dart` |
+| Restore past data: the full plan, the account's own copies kept, deletions and another account's backup left out, nothing to bring in, a failed run and its second run, never into another account; the store wiring (sheet in place of the notice and the offer) | `backup/past_data_service_test.dart` |
+| Start fresh: the order (safety copy, removals, backup replaced), what the copy holds, the newest 3 copies kept and exempt from dated-copy pruning and from every read, no copy possible (not connected, each Drive call failing, refused token) deleting nothing, "Delete without a safety copy", a failure at each of the 8 removals and the second run, the full copy outliving repeated tries, sign-out and account switch during the copy, the removals and the backup, a backup that cannot be replaced, Health Connect on, off and failing | `backup/account_reset_service_test.dart` |
+| The sheet: what it lists, the destructive button set apart in the danger colours and never primary, both paths to the end, "Not now", the confirmation gate and the second tick, a failed safety copy, reconnect, reduced motion, screen-reader headings, 320 dp at text scale 2.0 in light and dark with 48 dp targets, opening after a sign-in check and from Profile, the wording of every way Start fresh can end | `backup/past_data_sheet_test.dart` |
+| Shared rig and the removable fake account | `backup/past_data_support.dart`, `backup/support.dart` (`FakeAccount`) |
+
 Additions to "Only testable on a real device" for these features:
 
 | Area | What to check on the device |
@@ -257,6 +271,7 @@ Additions to "Only testable on a real device" for these features:
 | Google sign-in with the Drive scope | The consent screen showing only "files this app creates"; declining the Drive box but finishing sign-in; the account picker; reconnect after the token lapses (55 minutes, and after every restart); the web popup blocked or closed |
 | Real Google Drive | The folder and files appearing in the signed-in account's Drive and nowhere else; the newest seven dated copies; a file edited, renamed, moved to the bin or deleted by hand in Drive; two folders with the app's name; quota exceeded; the Drive API switched off in the Google Cloud project; real 401, 403, 404, 429 and 5xx answers and their wording on screen |
 | Restore with cloud sync on | The notice and the restore sheet after a real sign-in once the first sync has settled; restore into an empty account and into one that already has records; Firestore rules refusing a restored record; killing the app half-way through a restore and running it again; signing out or switching account while the sheet is open |
+| Past data and Start fresh with cloud sync on | The sheet after a real sign-in for an account with records, with a Drive backup only, and with neither; that it does not return after a choice and does return after "Not now"; Start fresh against real Firestore (every document of the six collections gone for that account and no other, the profile back to defaults, a water document with an older id form); the safety copy in the real Drive folder and only the newest three kept; the backup replaced; a second device signing in afterwards and being offered nothing; killing the app or losing the connection half-way and running it again; signing out while it runs; an account with several thousand records (time taken, and the 2,000 recorded deletions); Health Connect records removed on Android |
 | Two real devices on one account | Both backing up at the same moment (one file of each name afterwards); deleting on one phone and signing in on the other; one phone offline for days; a deletion on a phone that never backs up, then "Restore from Google Drive" on another |
 | Health Connect retries | A write refused while the permission is off, then written after it is given back, on resume and after a restart; "N changes waiting to sync" on the Profile card |
 | Network conditions | Flight mode, a captive portal, a slow or dropped connection during upload and download, and that logging a meal is never held up by any of them |
