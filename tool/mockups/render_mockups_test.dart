@@ -18,9 +18,13 @@ import 'package:the_wong_nutrition/data/sg_food_id_catalog.dart';
 import 'package:the_wong_nutrition/main.dart';
 import 'package:the_wong_nutrition/models/nutrition_models.dart';
 import 'package:the_wong_nutrition/screens/today_screen.dart';
+import 'package:the_wong_nutrition/services/backup/backup_codec.dart';
+import 'package:the_wong_nutrition/services/backup/drive_backup_client.dart';
 import 'package:the_wong_nutrition/services/health/active_energy_reader.dart';
 import 'package:the_wong_nutrition/services/local_settings_store.dart';
 import 'package:the_wong_nutrition/services/nutrition_store.dart';
+
+import '../../test/backup/support.dart';
 
 /// One device the mockups are rendered for.
 class _Device {
@@ -101,11 +105,30 @@ class _SampleActiveEnergy implements ActiveEnergyReader {
   Future<double?> readKcal(DateTime start, DateTime end) async => 320;
 }
 
-Future<NutritionStore> _sampleStore() async {
+/// The devices and themes the "Past data found" sheet is rendered for.
+const _pastDataSheetMockups = {'phone_dark', 'phone_light', 'foldable_folded_dark'};
+
+/// A sample Google Drive with one backup: meals the account does not hold.
+FakeDrive _sampleDrive() => FakeDrive()
+  ..put(
+    DriveBackupFile.latestName,
+    BackupCodec.encode(sampleSnapshot(
+      meals: [
+        for (var day = 1; day <= 9; day++)
+          sampleMeal('$day', owner: 'local', dateKey: '2026-11-0$day'),
+      ],
+      hydration: [sampleWater('2026-11-03', 1500), sampleWater('2026-11-04', 2000)],
+    )),
+  );
+
+/// The sample account. With [drive] it is connected to that Google Drive.
+Future<NutritionStore> _sampleStore({FakeDrive? drive}) async {
   final store = NutritionStore(
     enableFirebase: false,
     activeEnergyReader: _SampleActiveEnergy(),
     settingsStore: MemorySettingsStore(),
+    driveAuth: drive == null ? null : FakeDriveAuth(token: 'sample-token'),
+    driveClient: drive,
   );
   await store.saveProfile(UserProfile.defaults());
   final photo =
@@ -219,6 +242,23 @@ void main() {
             await tester.pumpAndSettle();
             await capture('today_meals');
           }
+        }
+
+        if (_pastDataSheetMockups.contains('${device.id}_${brightness.name}')) {
+          // The sheet a sign-in opens when the account and its Drive
+          // backup both hold past data.
+          final signedIn = (await tester.runAsync(() => _sampleStore(drive: _sampleDrive())))!;
+          addTearDown(signedIn.dispose);
+          await tester.pumpWidget(
+            TheWongNutritionApp(key: UniqueKey(), store: signedIn, useGoogleFonts: false),
+          );
+          await tester.pumpAndSettle();
+          await tester.runAsync(signedIn.checkForPastData);
+          await tester.pumpAndSettle();
+          await capture('past_data_sheet');
+          await tester.tap(find.text('Start fresh'));
+          await tester.pumpAndSettle();
+          await capture('past_data_sheet_confirm');
         }
       });
     }

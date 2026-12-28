@@ -335,6 +335,41 @@ Each screen below is shown in the dark theme and then the light theme, on five d
 
 ---
 
+### Past Data Found Sheet (`PastDataSheet`)
+
+Opened after a sign-in that finds past data in the Google account, and from "Past data in your Google account" on the Profile card. Sample data. The first picture of each pair is the sheet, the second the confirmation step of "Start fresh". (The label of a filled button draws as blocks in these renders, as on the other screens; on a device it reads "Restore past data" and "Delete and start fresh".)
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="mockups/past_data_sheet_phone_dark.png" width="220" alt="Past data found sheet, phone, dark theme"><br>
+      <sub>Phone, dark</sub>
+    </td>
+    <td align="center">
+      <img src="mockups/past_data_sheet_confirm_phone_dark.png" width="220" alt="Start fresh confirmation, phone, dark theme"><br>
+      <sub>Confirmation, phone, dark</sub>
+    </td>
+    <td align="center">
+      <img src="mockups/past_data_sheet_phone_light.png" width="220" alt="Past data found sheet, phone, light theme"><br>
+      <sub>Phone, light</sub>
+    </td>
+    <td align="center">
+      <img src="mockups/past_data_sheet_confirm_phone_light.png" width="220" alt="Start fresh confirmation, phone, light theme"><br>
+      <sub>Confirmation, phone, light</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="mockups/past_data_sheet_foldable_folded_dark.png" width="220" alt="Past data found sheet, foldable, folded, dark theme"><br>
+      <sub>Foldable folded, dark</sub>
+    </td>
+    <td align="center">
+      <img src="mockups/past_data_sheet_confirm_foldable_folded_dark.png" width="220" alt="Start fresh confirmation, foldable, folded, dark theme"><br>
+      <sub>Confirmation, foldable folded, dark</sub>
+    </td>
+  </tr>
+</table>
+
 ### Slide 5: Direct Rear Camera Viewfinder & Automatic AI Meal Vision (`MealPhotoSheet` + `web_camera_bridge`)
 
 > **Devices shown:** 20:9 Phone (`360×800`), Unfolded Foldable (`720×840`), and 3:4 Tablet (`768×1024`).  
