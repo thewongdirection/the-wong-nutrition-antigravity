@@ -9,6 +9,7 @@ import 'package:the_wong_nutrition/services/backup/backup_data_source.dart';
 import 'package:the_wong_nutrition/services/backup/backup_snapshot.dart';
 import 'package:the_wong_nutrition/services/backup/drive_auth.dart';
 import 'package:the_wong_nutrition/services/backup/drive_backup_client.dart';
+import 'package:the_wong_nutrition/services/health/health_record_source.dart';
 
 const sampleOwner = 'owner1';
 
@@ -317,5 +318,90 @@ class FakeSource implements BackupDataSource {
     savedFoods
       ..removeWhere((f) => f.id == food.id)
       ..add(food);
+  }
+}
+
+/// A [FakeSource] whose records "Start fresh" can remove, with removals
+/// that can be made to fail. It also answers for the Health Connect writer.
+class FakeAccount extends FakeSource implements AccountEraser, HealthRecordSource {
+  FakeAccount({
+    super.ownerId,
+    super.profile,
+    super.meals,
+    super.hydration,
+    super.bodyMetrics,
+    super.savedFoods,
+    List<String>? alerts,
+  }) : alerts = [...?alerts];
+
+  final List<String> alerts;
+
+  /// Every removal, as "kind id".
+  final List<String> erased = [];
+
+  /// The removal with this number (counting from 1) throws.
+  int? failOnErase;
+
+  /// Runs before each removal, for example to sign out part-way.
+  void Function(int eraseNumber)? beforeErase;
+
+  @override
+  List<String> get alertIds => List.of(alerts);
+
+  @override
+  bool get isLoaded => hasAllRecords;
+
+  @override
+  MealEntry? mealById(String id) => meals.where((meal) => meal.id == id).firstOrNull;
+
+  @override
+  int waterMlOn(String dateKey) =>
+      hydration.where((day) => day.dateKey == dateKey).firstOrNull?.waterMl ?? 0;
+
+  void _erase(String what) {
+    final number = erased.length + 1;
+    beforeErase?.call(number);
+    if (ownerId == null) throw StateError('Not signed in.');
+    if (failOnErase == number) {
+      failOnErase = null;
+      throw StateError('removal refused');
+    }
+    erased.add(what);
+  }
+
+  @override
+  Future<void> eraseAlert(String id) async {
+    _erase('alert $id');
+    alerts.remove(id);
+  }
+
+  @override
+  Future<void> eraseMeal(String id) async {
+    _erase('meal $id');
+    meals.removeWhere((meal) => meal.id == id);
+  }
+
+  @override
+  Future<void> eraseHydration(String dateKey) async {
+    _erase('water $dateKey');
+    hydration.removeWhere((day) => day.dateKey == dateKey);
+  }
+
+  @override
+  Future<void> eraseBodyMetric(String id) async {
+    _erase('metric $id');
+    bodyMetrics.removeWhere((metric) => metric.id == id);
+  }
+
+  @override
+  Future<void> eraseSavedFood(String id) async {
+    _erase('food $id');
+    savedFoods.removeWhere((food) => food.id == id);
+  }
+
+  @override
+  Future<void> resetProfile() async {
+    _erase('profile');
+    profile = UserProfile.defaults(ownerId: ownerId ?? '');
   }
 }

@@ -9,6 +9,7 @@ import '../firebase/firebase_config.dart';
 import '../firebase/owner_records.dart';
 import '../models/nutrition_models.dart';
 import 'backup/account_notice.dart';
+import 'backup/account_reset_service.dart';
 import 'backup/backup_data_source.dart';
 import 'backup/backup_service.dart';
 import 'backup/backup_snapshot.dart';
@@ -16,6 +17,7 @@ import 'backup/drive_auth.dart';
 import 'backup/drive_backup_client.dart';
 import 'backup/drive_session.dart';
 import 'backup/http_drive_backup_client.dart';
+import 'backup/past_data_service.dart';
 import 'backup/restore_service.dart';
 import 'backup/store_backup_source.dart';
 import 'backup/tombstone_log.dart';
@@ -86,6 +88,25 @@ class NutritionStore extends ChangeNotifier {
       settings: settings,
       tombstones: tombstones,
     );
+    pastData = PastDataService(
+      session: _driveSession,
+      source: source,
+      eraser: source,
+      settings: settings,
+      tombstones: tombstones,
+      restore: restore,
+    );
+    accountReset = AccountResetService(
+      session: _driveSession,
+      source: source,
+      eraser: source,
+      settings: settings,
+      tombstones: tombstones,
+      backup: backup,
+      restore: restore,
+      pastData: pastData,
+      healthWrite: healthWrite,
+    );
   }
 
   /// How long after a sign-in the first cloud sync may take before the
@@ -119,9 +140,17 @@ class NutritionStore extends ChangeNotifier {
 
   /// Finds the account's Drive backup and restores from it.
   late final RestoreService restore;
+
+  /// Looks for past data in the account after a sign-in and remembers what
+  /// was chosen: restore it or start fresh.
+  late final PastDataService pastData;
+
+  /// "Start fresh": removes everything the account holds.
+  late final AccountResetService accountReset;
   late final DriveSession _driveSession;
 
-  /// A one-time line about records found in the account after a sign-in.
+  /// A one-time line about records found in the account after a sign-in,
+  /// for an account whose past-data choice was already made on this device.
   /// The app shows it and then sets it back to null.
   final ValueNotifier<String?> signInNotice = ValueNotifier(null);
 
@@ -141,6 +170,9 @@ class NutritionStore extends ChangeNotifier {
   List<MealEntry> _allMeals = const [];
   Map<String, int> _hydrationByDate = const {};
   Map<String, String> _hydrationUpdatedAt = const {};
+
+  /// The cloud documents behind each day's water total, for removing them.
+  Map<String, List<String>> _hydrationDocIds = const {};
   List<BodyMetric> _bodyMetrics = const [];
   List<FoodItem> _savedFoods = const [];
   List<MacroAlert> _alerts = const [];
@@ -342,6 +374,7 @@ class NutritionStore extends ChangeNotifier {
     if (!_disposed) signInNotice.value = null;
     backup.accountChanged();
     restore.accountChanged();
+    pastData.accountChanged();
   }
 
   void _onAuthChanged(User? nextUser) {
@@ -365,6 +398,7 @@ class NutritionStore extends ChangeNotifier {
       _allMeals = const [];
       _hydrationByDate = const {};
       _hydrationUpdatedAt = const {};
+      _hydrationDocIds = const {};
       _bodyMetrics = const [];
       _savedFoods = const [];
       _alerts = const [];
@@ -445,6 +479,7 @@ class NutritionStore extends ChangeNotifier {
         (snap) {
           final next = <String, int>{};
           final updatedAt = <String, String>{};
+          final docIds = <String, List<String>>{};
           for (final d in snap.docs) {
             final data = d.data();
             final dk = InputSanitizer.sanitizeDateKey(
@@ -457,9 +492,11 @@ class NutritionStore extends ChangeNotifier {
             );
             next[dk] = ml;
             updatedAt[dk] = InputSanitizer.safeString(data['updatedAt']) ?? '';
+            (docIds[dk] ??= []).add(d.id);
           }
           _hydrationByDate = next;
           _hydrationUpdatedAt = updatedAt;
+          _hydrationDocIds = docIds;
           _safeNotify();
           _markLoaded(BackupCollection.hydration, complete: !(snap.docs.isEmpty && snap.metadata.isFromCache));
         },
@@ -571,14 +608,26 @@ class NutritionStore extends ChangeNotifier {
     _runSignInCheckIfReady();
   }
 
-  /// Once a sign-in has completed and the first cloud sync has settled:
-  /// says what the account already holds, then looks for a Drive backup
-  /// with records to offer.
+  /// Once a sign-in has completed and the first cloud sync has settled,
+  /// looks for past data in the account.
   void _runSignInCheckIfReady() {
     if (_disposed || !_signInCheckPending || !_firstSyncSettled || _user == null) return;
     _signInCheckPending = false;
+    unawaited(checkForPastData());
+  }
+
+  /// The check after a sign-in. An account with past data and no choice
+  /// made on this device is asked what to do with it
+  /// ([PastDataService.pending]). One whose choice was made is only told
+  /// what it holds, then offered what its Drive backup has besides.
+  Future<void> checkForPastData() async {
+    final ownerId = backupOwnerId;
+    final check = await pastData.checkAfterSignIn();
+    if (_disposed || check != PastDataSignInCheck.alreadyChosen || backupOwnerId != ownerId) {
+      return;
+    }
     signInNotice.value = AccountNotice.describe(backupRecords);
-    unawaited(restore.checkAfterSignIn());
+    await restore.checkAfterSignIn();
   }
 
   void selectDate(DateTime date) {
@@ -1063,6 +1112,82 @@ class NutritionStore extends ChangeNotifier {
     backup.noteChange();
   }
 
+  // Start fresh: each method removes one record of the account. Like the
+  // restore writes they never prompt for sign-in and throw when the record
+  // could not be removed; the Firestore rules decide whether it may be.
+
+  Future<void> _eraseDoc(String collection, String id, User user) async {
+    try {
+      await _db!.collection(collection).doc(id).delete();
+    } catch (err) {
+      FirestoreErrorInfo.logAndFormat(
+        err,
+        FirestoreOperationType.delete,
+        '$collection/$id',
+        currentUser: user,
+      );
+      rethrow;
+    }
+  }
+
+  /// Removes the document [id] of [collection], or, with cloud sync off,
+  /// makes the change [locally].
+  Future<void> _erase(String collection, String id, void Function() locally) async {
+    final user = _userForRestore();
+    if (user != null) return _eraseDoc(collection, id, user);
+    locally();
+    _safeNotify();
+  }
+
+  Future<void> eraseMeal(String id) => _erase(
+        BackupCollection.meals,
+        id,
+        () => _allMeals = _allMeals.where((m) => m.id != id).toList(),
+      );
+
+  Future<void> eraseBodyMetric(String id) => _erase(
+        BackupCollection.bodyMetrics,
+        id,
+        () => _bodyMetrics = _bodyMetrics.where((m) => m.id != id).toList(),
+      );
+
+  Future<void> eraseSavedFood(String id) => _erase(
+        BackupCollection.savedFoods,
+        id,
+        () => _savedFoods = _savedFoods.where((f) => f.id != id).toList(),
+      );
+
+  Future<void> eraseAlert(String id) => _erase(
+        'macroAlerts',
+        id,
+        () => _alerts = _alerts.where((a) => a.id != id).toList(),
+      );
+
+  /// Removes the water total of [dateKey]: every cloud document of that day.
+  Future<void> eraseHydration(String dateKey) async {
+    final user = _userForRestore();
+    if (user != null) {
+      for (final id in _hydrationDocIds[dateKey] ?? const <String>[]) {
+        await _eraseDoc(BackupCollection.hydration, id, user);
+      }
+      return;
+    }
+    _hydrationByDate = {..._hydrationByDate}..remove(dateKey);
+    _hydrationUpdatedAt = {..._hydrationUpdatedAt}..remove(dateKey);
+    _safeNotify();
+  }
+
+  /// Sets the profile and goals back to the defaults.
+  Future<void> resetProfile() async {
+    final user = _userForRestore();
+    final saved = await saveProfile(UserProfile.defaults(
+      ownerId: user?.uid ?? '',
+      displayName: user?.displayName ?? '',
+      email: user?.email ?? '',
+    ));
+    if (!saved) throw StateError('Not signed in.');
+  }
+
   Future<void> dismissAlert(MacroAlert alert) async {
     if (enableFirebase && _user == null) return;
     if (_db != null && _user != null) {
@@ -1117,6 +1242,7 @@ class NutritionStore extends ChangeNotifier {
     _cancelFirestoreSubs();
     backup.dispose();
     restore.dispose();
+    pastData.dispose();
     healthWrite.dispose();
     burned.dispose();
     signInNotice.dispose();

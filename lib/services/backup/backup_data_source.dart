@@ -42,3 +42,23 @@ abstract class BackupDataSource {
   Future<void> restoreBodyMetric(BodyMetric metric);
   Future<void> restoreSavedFood(FoodItem food);
 }
+
+/// What "Start fresh" needs from the app's data store to remove an
+/// account's records.
+///
+/// Each method removes one record through the store's normal path, so the
+/// Firestore rules apply. None prompts for sign-in, and each throws when
+/// the record could not be removed.
+abstract class AccountEraser {
+  /// The ids of the account's alerts. Alerts are in no backup.
+  List<String> get alertIds;
+
+  Future<void> eraseAlert(String id);
+  Future<void> eraseMeal(String id);
+  Future<void> eraseHydration(String dateKey);
+  Future<void> eraseBodyMetric(String id);
+  Future<void> eraseSavedFood(String id);
+
+  /// Sets the profile and goals back to the defaults.
+  Future<void> resetProfile();
+}
