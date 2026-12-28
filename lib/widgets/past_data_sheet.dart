@@ -49,6 +49,9 @@ String describeResetOutcome(ResetOutcome outcome) {
       final backup = switch (outcome.backup) {
         BackupAfterReset.replaced => ' The backup in Google Drive was replaced.',
         BackupAfterReset.notNeeded => '',
+        BackupAfterReset.otherAccount =>
+          ' The backup in Google Drive was made from another account, so it was '
+              'left alone.',
         BackupAfterReset.notReplaced =>
           ' Google Drive is not connected, so a backup there may still hold the '
               'old records. Reconnect Google Drive and back up to replace it.',
@@ -150,7 +153,14 @@ class _PastDataSheetState extends State<PastDataSheet> {
     await _look(stage: stage);
   }
 
+  /// Says how a run ended when the sheet was closed while it was under
+  /// way, so that it never ends unseen.
+  static void _tellAfterClosing(ScaffoldMessengerState messenger, String text) {
+    if (messenger.mounted) messenger.showSnackBar(SnackBar(content: Text(text)));
+  }
+
   Future<void> _restore(PastDataSummary summary) async {
+    final messenger = ScaffoldMessenger.of(context);
     setState(() {
       _stage = _Stage.restoring;
       _written = 0;
@@ -169,36 +179,39 @@ class _PastDataSheetState extends State<PastDataSheet> {
     );
     final done = outcome.end == RestoreEnd.completed;
     if (done) AppHaptics.confirm();
-    if (!mounted) return;
+    final text = !done
+        ? AccountNotice.restoreOutcome(outcome)
+        : outcome.total > 0
+            ? '${AccountNotice.restoreOutcome(outcome)} '
+                'Everything your account already had is kept.'
+            : summary.drive.wasChecked
+                ? 'Your account\'s records are kept. There was nothing to bring in '
+                    'from Google Drive.'
+                : 'Your account\'s records are kept. Google Drive was not checked, '
+                    'so nothing was brought in from it.';
+    if (!mounted) return _tellAfterClosing(messenger, text);
     setState(() {
       _stage = _Stage.done;
       _succeeded = done;
-      _doneText = !done
-          ? AccountNotice.restoreOutcome(outcome)
-          : outcome.total > 0
-              ? '${AccountNotice.restoreOutcome(outcome)} '
-                  'Everything your account already had is kept.'
-              : summary.drive.wasChecked
-                  ? 'Your account\'s records are kept. There was nothing to bring in '
-                      'from Google Drive.'
-                  : 'Your account\'s records are kept. Google Drive was not checked, '
-                      'so nothing was brought in from it.';
+      _doneText = text;
     });
   }
 
-  Future<void> _startFresh() async {
+  Future<void> _startFresh(PastDataSummary summary) async {
+    final messenger = ScaffoldMessenger.of(context);
     setState(() {
       _stage = _Stage.resetting;
       _progress = const ResetProgress(ResetStep.safetyCopy);
     });
     final outcome = await _store.accountReset.startFresh(
+      forOwner: summary.ownerId,
       withoutSafetyCopy: _withoutCopy,
       onProgress: (progress) {
         if (mounted) setState(() => _progress = progress);
       },
     );
     if (outcome.end == ResetEnd.completed) AppHaptics.confirm();
-    if (!mounted) return;
+    if (!mounted) return _tellAfterClosing(messenger, describeResetOutcome(outcome));
     setState(() {
       if (outcome.end == ResetEnd.safetyCopyNeeded) {
         // Back to the confirmation, which now says why and offers a way on.
@@ -387,7 +400,9 @@ class _PastDataSheetState extends State<PastDataSheet> {
                 backgroundColor: colors.danger,
                 foregroundColor: colors.onDanger,
               ),
-              onPressed: _understood && (!needsNoCopyTick || _withoutCopy) ? _startFresh : null,
+              onPressed: _understood && (!needsNoCopyTick || _withoutCopy)
+                  ? () => _startFresh(summary)
+                  : null,
               child: const Text('Delete and start fresh'),
             ),
             OutlinedButton(
@@ -584,7 +599,8 @@ class _PastDataSheetState extends State<PastDataSheet> {
         const SizedBox(height: 4),
         Text('Dated $range.', style: muted),
       ],
-      if (drive.check == DriveCheck.found || _store.backup.enabled) ...[
+      if (drive.check == DriveCheck.found ||
+          (_store.backup.enabled && drive.check != DriveCheck.otherAccount)) ...[
         heading('Permanently removed from Google Drive'),
         line(
           drive.check == DriveCheck.found
