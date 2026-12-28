@@ -12,6 +12,7 @@ import 'widgets/adaptive_layout.dart';
 import 'widgets/barcode_scanner_sheet.dart';
 import 'widgets/meal_photo_sheet.dart';
 import 'widgets/motion/shared_axis_switcher.dart';
+import 'widgets/past_data_sheet.dart';
 import 'widgets/restore_sheet.dart';
 
 Future<void> main() async {
@@ -66,13 +67,24 @@ class _AppShellState extends State<AppShell> {
     _activeMealType = _mealForCurrentTime();
     widget.store.signInNotice.addListener(_showSignInNotice);
     widget.store.restore.pendingOffer.addListener(_showRestoreOffer);
+    widget.store.pastData.pending.addListener(_showPastData);
   }
 
   @override
   void dispose() {
     widget.store.signInNotice.removeListener(_showSignInNotice);
     widget.store.restore.pendingOffer.removeListener(_showRestoreOffer);
+    widget.store.pastData.pending.removeListener(_showPastData);
     super.dispose();
+  }
+
+  /// Asks, after a sign-in that found past data in the Google account,
+  /// whether to restore it or start fresh.
+  void _showPastData() {
+    final summary = widget.store.pastData.pending.value;
+    if (summary == null || !mounted) return;
+    widget.store.pastData.clearPending();
+    showPastDataSheet(context, widget.store, summary: summary);
   }
 
   /// Says once, after a sign-in, what the account already holds.

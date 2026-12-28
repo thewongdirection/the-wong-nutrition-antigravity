@@ -9,10 +9,12 @@ import '../services/nutrition_store.dart';
 import '../theme/app_haptics.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_theme.dart';
+import 'past_data_sheet.dart';
 import 'restore_sheet.dart';
 
-/// The Profile card for writing to Health Connect and for backing up to,
-/// and restoring from, the signed-in account's Google Drive.
+/// The Profile card for writing to Health Connect, for backing up to and
+/// restoring from the signed-in account's Google Drive, and for the past
+/// data the account holds.
 class GoogleHealthBackupCard extends StatefulWidget {
   const GoogleHealthBackupCard({super.key, required this.store});
 
@@ -217,6 +219,20 @@ class _GoogleHealthBackupCardState extends State<GoogleHealthBackupCard> {
                   onPressed: canUseDrive ? () => showRestoreSheet(context, _store) : null,
                   icon: const Icon(Icons.settings_backup_restore_rounded, size: 18),
                   label: const Text('Restore from Google Drive'),
+                ),
+                const SizedBox(height: 4),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  enabled: _store.backupOwnerId != null,
+                  leading: const Icon(Icons.manage_history_rounded),
+                  title: const Text('Past data in your Google account', style: titleStyle),
+                  subtitle: Text(
+                    'See what your account and its Drive backup hold, then restore '
+                    'it or delete it all and start fresh.',
+                    style: subtitleStyle,
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => showPastDataSheet(context, _store),
                 ),
               ],
             ),
